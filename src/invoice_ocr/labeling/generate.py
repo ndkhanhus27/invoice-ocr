@@ -11,7 +11,7 @@ import time
 from invoice_ocr.config import ROOT
 from invoice_ocr.storage.files import read_jsonl, loads_exact, write_json, file_sha256, images_digest
 from invoice_ocr.contracts.invoice import invoice_json_schema as response_schema, parse_invoice, validate_invoice
-from invoice_ocr.labeling.review import Store, revision
+from invoice_ocr.labeling.store import Store, revision
 
 DEFAULT_MODEL = 'gemini-3.1-flash-lite'
 
@@ -46,7 +46,7 @@ def pdf_source(record):
 def extract_one(client, types, record, model, prompt, max_tokens):
     pdf = pdf_source(record)
     images = record['images']  # Preview identity only; never included in the API request.
-    result = {'label_format':'invoice-v3', 'document_id':record['document_id'],
+    result = {'label_format':'invoice-v4', 'document_id':record['document_id'],
               'images':images, 'images_sha256':images_digest(images),
               'input_type':'pdf', 'source':record['source'], 'source_sha256':record['source_sha256'],
               'model':model, 'prompt_sha256':hashlib.sha256(prompt.encode()).hexdigest(),
@@ -158,7 +158,7 @@ def main(argv=None):
         for r in records:
             print(r['document_id'], 'PDF', r['source'], flush=True)
         return 0
-    cache_root = ROOT/'gemini/outputs' if (ROOT/'gemini/outputs').is_dir() else ROOT/'outputs/labeling/generate'
+    cache_root = ROOT/'outputs/labeling/generate'
     output = args.output or cache_root/args.split
     store = Store(args.groundtruth) if args.apply else None
     client = None

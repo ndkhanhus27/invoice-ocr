@@ -1,4 +1,4 @@
-"""CLI routing does not depend on CUDA, a model server or a database."""
+"""CLI routing and the retained labeling/evaluation commands."""
 from types import SimpleNamespace
 from pathlib import Path
 import tempfile
@@ -12,11 +12,11 @@ from tests.contracts.test_invoice import invoice
 
 
 class CLITests(unittest.TestCase):
-    def test_ui_accepts_env_before_command(self):
+    def test_review_keeps_its_labeling_interface(self):
         runner = Mock(return_value=None)
         with patch('invoice_ocr.cli.importlib.import_module', return_value=SimpleNamespace(main=runner)):
-            self.assertEqual(main(['--env-file', 'custom.env', 'ui', '--port', '7861']), 0)
-        runner.assert_called_once_with(['--port', '7861', '--env-file', 'custom.env'])
+            self.assertEqual(main(['label', 'review', '--port', '8765']), 0)
+        runner.assert_called_once_with(['--port', '8765'])
 
     def test_label_generate_and_verify_receive_shared_config(self):
         for action in ('generate', 'verify'):
@@ -25,9 +25,14 @@ class CLITests(unittest.TestCase):
                 self.assertEqual(main(['label', action, '--split', 'valid', '--env-file', 'labels.env']), 0)
             runner.assert_called_once_with(['--split', 'valid', '--env-file', 'labels.env'])
 
-    def test_db_and_gpu_have_explicit_actions(self):
-        self.assertEqual(parse_args(['db', 'init']).db_action, 'init')
+    def test_gpu_keeps_explicit_actions(self):
         self.assertEqual(parse_args(['gpu', 'doctor']).gpu_action, 'doctor')
+
+    def test_removed_app_and_database_commands_are_rejected(self):
+        for arguments in (['ui'], ['db', 'init'], ['db', 'load', '--input', 'outputs']):
+            with self.subTest(arguments=arguments), patch('sys.stderr'), self.assertRaises(SystemExit) as error:
+                parse_args(arguments)
+            self.assertEqual(error.exception.code, 2)
 
     def test_removed_normalize_command_is_rejected(self):
         with patch('sys.stderr'), self.assertRaises(SystemExit) as error:
@@ -39,7 +44,7 @@ class CLITests(unittest.TestCase):
             root = Path(directory)
             images = [{'file': 'page_001.jpg', 'sha256': 'a'*64}]
             write_jsonl(root/'labels.jsonl', [{'document_id': 'doc', 'images': images, 'annotation': invoice()}])
-            write_json(root/'raw/doc.json', {'label_format': 'invoice-v3', 'document_id': 'doc',
+            write_json(root/'raw/doc.json', {'label_format': 'invoice-v4', 'document_id': 'doc',
                 'status': 'ok', 'images': images, 'images_sha256': images_digest(images), 'extraction': invoice()})
             self.assertEqual(main(['evaluate', '--groundtruth', str(root/'labels.jsonl'),
                                    '--predictions', str(root/'raw'), '--output', str(root/'report')]), 0)

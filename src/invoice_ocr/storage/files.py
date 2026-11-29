@@ -103,8 +103,8 @@ def documents(source):
         root = ROOT
         invoices = []
         for record in read_jsonl(source):
-            if record.get('label_format', 'invoice-v3') != 'invoice-v3' or not record.get('images'):
-                raise ValueError('Expected invoice-v3 image manifest')
+            if record.get('label_format', 'invoice-v4') != 'invoice-v4' or not record.get('images'):
+                raise ValueError('Expected invoice-v4 image manifest')
             entries = image_entries(record['images'])
             paths = [(root / image['file']).resolve() for image in entries]
             document = paths[0].parent
@@ -126,7 +126,7 @@ def documents(source):
             raise ValueError('Inference accepts image files only, never PDF')
         return source.parent, [source]
     if list(source.rglob('*.pdf')) or list(source.rglob('*.PDF')):
-        raise ValueError('PDF is not an inference input. Convert demo files with prepare_groundtruth.py first.')
+        raise ValueError('PDF is not an inference input. Convert PDFs with invoice-ocr label prepare first.')
     direct = [p for p in source.iterdir() if p.is_file() and p.suffix.lower() in EXTENSIONS]
     folders = sorted({p.parent for p in source.rglob('*') if p.is_file() and p.suffix.lower() in EXTENSIONS})
     if direct and len(folders) > 1:
@@ -168,19 +168,3 @@ def load_images(document, max_edge):
         for frame in frames:
             frame.close()
         raise
-
-
-def json_records(source, normalized=False):
-    source = source.resolve()
-    if not source.exists():
-        raise ValueError(f'Input does not exist: {source}')
-    base = source.parent if source.is_file() else source
-    paths = [source] if source.is_file() else sorted(source.rglob('*.json'))
-    found = []
-    for path in paths:
-        data = loads_exact(path.read_text(encoding='utf-8-sig'))
-        if isinstance(data, dict) and (data.get('label_format') == 'invoice-v3' or ('extraction' in data and not normalized) or isinstance(data.get('pages'), list) and ('normalization' in data) == normalized):
-            found.append((path, data))
-    if not found:
-        raise ValueError('No matching prediction JSON records found')
-    return base, found

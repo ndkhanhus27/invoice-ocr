@@ -1,75 +1,46 @@
 # Invoice OCR
 
-Upload các ảnh của **một hóa đơn**, trích xuất company/bill/ship, số hóa đơn,
-ngày, PO, thông tin xe, items và totals; kiểm tra JSON rồi lưu PostgreSQL.
-Một hóa đơn nhiều trang vẫn trả một JSON `invoice-v3`. Chưa nhận PDF trực tiếp
-ở bước inference; PDF được render trong bước chuẩn bị dữ liệu.
+Trích xuất ảnh hóa đơn → JSON `invoice-v4`; gán nhãn, review và chấm điểm.
+Schema gồm thông tin hóa đơn, PO, currency, items và totals; đã bỏ toàn bộ nhóm xe.
 
-## Chạy local bằng Ollama, không cần GPU
-
-Cài Python 3.10+, [Ollama](https://ollama.com/download/windows), mở Ollama và
-Docker Desktop. Chạy trong thư mục dự án:
+## Local
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/start_local.ps1 -Install -PullModel -StartDatabase -InitializeDatabase
+python -m venv .venv
+.venv/Scripts/python.exe -m pip install -r requirements/local.txt -e .
 ```
 
-Mở **http://127.0.0.1:7860**. Script tạo `.venv`/`.env` nếu thiếu, cài package,
-tải `qwen3-vl:2b`, bật PostgreSQL và tạo bảng. Nếu chưa có cấu hình DB, script
-sinh mật khẩu local trong `.env`; không in mật khẩu ra log.
+Trong venv, chạy `python -m invoice_ocr label review` để review;
+`python -m invoice_ocr label export --split valid` để xuất nhãn đã duyệt.
+Chuẩn bị PDF/gán nhãn API cần `pip install -r requirements/labeling.txt`.
+Cấu hình mẫu ở `configs/`; dùng `--help` cho từng lệnh.
 
-Các lần sau, khi Ollama và DB đang hoạt động:
+## Molab
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/start_local.ps1
-```
-
-## Các lệnh chính
-
-Sau khi kích hoạt `.venv` và cài editable package bằng `python -m pip install -e .`:
-
-```text
-invoice-ocr ui
-invoice-ocr ollama doctor
-invoice-ocr extract --input ... --output ...
-invoice-ocr evaluate --groundtruth ... --predictions ... --output ...
-invoice-ocr db init
-invoice-ocr db load --input ...
-invoice-ocr gpu setup|doctor|download
-invoice-ocr label prepare|review|generate|verify|export
-```
-
-`|` biểu thị các lựa chọn, không phải lệnh shell cần chạy nguyên dòng.
-Mọi lệnh cũng chạy được bằng `python -m invoice_ocr ...`. Dùng `--help` để xem
-tham số của từng lệnh, ví dụ `invoice-ocr label generate --help`.
+Push code lên GitHub, import `notebooks/molab_gemma4.ipynb` rồi chạy các cell từ trên xuống.
+Notebook tự lấy code và full dataset HF private; nhập token qua ô ẩn/secret.
+Model `google/gemma-4-31B-it` bản gốc BF16 chạy bằng Transformers, Linux Python ≥3.12;
+script yêu cầu CUDA BF16 và ≥80 GiB VRAM trống. `limit=3` để thử, `limit=0` chấm hết reviewed.
+Log/kết quả ở `invoice-results/<run-id>/`; tải ZIP về trước khi runtime reset.
 
 ## Thư mục
 
-| Thư mục | Trách nhiệm |
+| Thư mục | Nội dung |
 | --- | --- |
-| `app/` | Giao diện và điều phối upload/lưu DB |
-| `src/invoice_ocr/` | Package chung: model, schema, lưu trữ, labeling, evaluation, CLI |
-| `scripts/` | Chuẩn bị môi trường, khởi động local và chia dataset |
-| `configs/` | Cấu hình mẫu cho Ollama, Transformers và labeling |
-| `database/` | Schema PostgreSQL |
-| `deploy/` | Docker Compose |
-| `requirements/` | Bộ thư viện base/local/gpu/labeling |
-| `notebooks/` | Kaggle/Colab GPU, cùng dùng CLI |
-| `tests/` | Kiểm thử chia theo module |
-| `docs/` | Hướng dẫn theo tác vụ |
+| `src/invoice_ocr/` | Contract, extraction, labeling, review, benchmark, evaluation, storage |
+| `scripts/`, `notebooks/` | Bootstrap Molab, setup GPU, chia dataset |
+| `configs/`, `requirements/`, `prompts/`, `tests/` | Cấu hình, dependency, prompt, kiểm thử |
+| `Invoice High Accuracy v2/` | Tài liệu nguồn ban đầu |
+| `data_split/` | PDF chia train/valid/test |
+| `data/` | Ảnh từng trang dùng cho model và review |
+| `groundtruth/annotations/`, `groundtruth/reviewed/` | Nhãn đang review / nhãn đã duyệt |
+| `outputs/labeling/generate/`, `outputs/labeling/verify/` | Cache model gán nhãn / kiểm tra |
+| `outputs/` | Kết quả benchmark cũ và logs/local |
+| `tmp/hf-dataset/` | Bản staging upload HF, không sửa nhãn ở đây để review |
 
-Dữ liệu giữ nguyên: `Invoice High Accuracy v2/` (nguồn), `data_split/` (nguồn
-đã chia), `data/` (ảnh), `groundtruth/` (nhãn), `outputs/` (prediction/báo cáo).
-`gemini/outputs/` và `judge/outputs/` nếu tồn tại chỉ là cache cũ, không chứa
-code ứng dụng. Không đưa dữ liệu khách hàng, `.env` hoặc `.env.labeling` lên Git.
-
-## Tài liệu
-
-- [Kiến trúc và vị trí file](docs/architecture.md)
-- [Chạy Ollama local](docs/local.md)
-- [GPU local, SSH, Kaggle và Colab](docs/gpu.md)
-- [PostgreSQL](docs/database.md)
-- [Gán nhãn và benchmark valid](docs/benchmark.md)
+Nhãn chính đã chuyển sang v4 trực tiếp, không backup. Dữ liệu HF cũ được chuyển
+trong bộ nhớ khi benchmark. Prediction v3 cần chạy lại; cache API khác prompt cần
+output mới hoặc `--overwrite`. Không commit dữ liệu, `.env`, token hay checkpoint.
 
 ## Kiểm thử
 
@@ -77,6 +48,4 @@ code ứng dụng. Không đưa dữ liệu khách hàng, `.env` hoặc `.env.la
 .venv/Scripts/python.exe -m unittest discover -s tests -t .
 ```
 
-Test model/DB dùng mô phỏng; test giao diện phục vụ trang HTTP local. Kiểm thử
-dịch vụ thật cần Ollama, model và PostgreSQL đang hoạt động. Model nhỏ trên CPU
-dành cho thử nghiệm; độ chính xác cần đo bằng tập valid của dự án.
+Test dùng mock, không tải/chạy model thật.

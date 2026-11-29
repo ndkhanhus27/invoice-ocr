@@ -2,7 +2,7 @@
 from __future__ import annotations
 import hashlib
 from ..storage.files import dumps_exact, images_digest
-from ..contracts.invoice import TEXT_KEYS, VEHICLE_KEYS, ITEM_KEYS, TOTAL_KEYS, validate_invoice
+from ..contracts.invoice import TEXT_KEYS, ITEM_KEYS, TOTAL_KEYS, validate_invoice
 from ..evaluation.scoring import MISSING, same, match_rows
 
 
@@ -30,8 +30,6 @@ def compare_annotations(label, check_result):
                 'checker_value':'<missing>' if right is MISSING else dumps_exact(right)})
     for key in TEXT_KEYS:
         cell(key, label[key], check_result[key])
-    for key in VEHICLE_KEYS:
-        cell('vehicle_information.'+key, label['vehicle_information'][key], check_result['vehicle_information'][key])
     for key in TOTAL_KEYS:
         cell('totals.'+key, label['totals'][key], check_result['totals'][key])
     for field, left, right, keys, anchors in (

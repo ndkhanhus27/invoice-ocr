@@ -17,7 +17,7 @@ def evaluate(groundtruth, predictions, output):
     by_id = {}
     for path in candidates:
         prediction = loads(path.read_text(encoding='utf-8-sig'))
-        if not isinstance(prediction, dict) or prediction.get('label_format') != 'invoice-v3':
+        if not isinstance(prediction, dict) or prediction.get('label_format') != 'invoice-v4':
             raise ValueError('Expected image-invoice prediction, not legacy per-page output: '+str(path))
         document_id = prediction.get('document_id')
         if not document_id:
@@ -29,8 +29,8 @@ def evaluate(groundtruth, predictions, output):
     for truth in records:
         if truth.get('review_status', 'reviewed') != 'reviewed' or 'editor_draft' in truth:
             raise ValueError('Evaluation requires reviewed ground truth, not automatic drafts')
-        if truth.get('label_format', 'invoice-v3') != 'invoice-v3':
-            raise ValueError('Expected invoice-v3 ground truth')
+        if truth.get('label_format', 'invoice-v4') != 'invoice-v4':
+            raise ValueError('Expected invoice-v4 ground truth')
         validate_invoice(truth['annotation'])
         scorer.context = {'document_id': truth['document_id'], 'source': truth.get('source', truth['document_id'])}
         prediction = by_id.get(truth['document_id'], {})

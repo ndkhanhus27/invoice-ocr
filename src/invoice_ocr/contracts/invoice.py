@@ -8,13 +8,10 @@ import re
 
 TEXT_KEYS = ("company_name", "bill_to", "ship_to", "invoice_id", "date", "purchase_order", "currency")
 
-VEHICLE_KEYS = ("vin", "licence_plate", "year", "make", "model", "unit", "odometer", "odometer_unit", "driver_licence")
 
 ITEM_KEYS = ("item_code", "description", "quantity", "unit_price", "line_total")
 
 TOTAL_KEYS = ("subtotal", "total_payment")
-
-NORMALIZATION_VERSION = "2.0"
 
 NUMERIC_ITEM_KEYS = ("quantity", "unit_price", "line_total")
 
@@ -40,7 +37,7 @@ def numeric_value(value, precision, scale, field):
 
 
 def validate_invoice(data):
-    """Validate the shared invoice-v3 business contract without coercion."""
+    """Validate the shared invoice-v4 business contract without coercion."""
     def shape(obj, keys, field):
         if not isinstance(obj, dict) or set(obj) != set(keys):
             raise ValueError(f"{field}: missing or unexpected keys")
@@ -48,21 +45,12 @@ def validate_invoice(data):
         for key in keys:
             if obj[key] is not None and not isinstance(obj[key], str):
                 raise ValueError(f"{field}.{key} must be a string or null")
-    shape(data, (*TEXT_KEYS, 'vehicle_information', 'items', 'totals'), 'invoice')
+    shape(data, (*TEXT_KEYS, 'items', 'totals'), 'invoice')
     texts(data, TEXT_KEYS, 'invoice')
     validate_currency(data['currency'])
     if data['date'] is not None:
         if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', data['date']) or date.fromisoformat(data['date']).isoformat() != data['date']:
             raise ValueError('date must be an ISO date YYYY-MM-DD')
-    vehicle = data['vehicle_information']
-    shape(vehicle, VEHICLE_KEYS, 'vehicle_information')
-    texts(vehicle, [k for k in VEHICLE_KEYS if k not in {'year', 'odometer'}], 'vehicle_information')
-    year = numeric_value(vehicle['year'], 5, 0, 'vehicle_information.year')
-    if year is not None and not -32768 <= year <= 32767:
-        raise ValueError('vehicle_information.year exceeds SMALLINT')
-    numeric_value(vehicle['odometer'], 18, 3, 'vehicle_information.odometer')
-    if vehicle['odometer_unit'] not in (None, 'km', 'mi'):
-        raise ValueError('vehicle_information.odometer_unit must be km, mi or null')
     if not isinstance(data['items'], list):
         raise ValueError('items must be an array')
     for index, item in enumerate(data['items']):
@@ -104,14 +92,11 @@ def invoice_json_schema():
         return {'type':'object','properties':properties,'required':list(properties),'additionalProperties':False}
     def scalar(kind='string', **kwargs):
         return {'type':[kind,'null'], **kwargs}
-    vehicle = {k:scalar() for k in VEHICLE_KEYS}
-    vehicle.update(year=scalar('integer', minimum=-32768, maximum=32767),
-                   odometer=scalar('number'), odometer_unit=scalar(enum=['km','mi',None]))
     item = {k:scalar('number' if k in NUMERIC_ITEM_KEYS else 'string') for k in ITEM_KEYS}
     properties = {k:scalar() for k in TEXT_KEYS}
     properties['currency'] = scalar(pattern='^[A-Z]{3}$')
     properties['date'] = scalar(pattern=r'^\d{4}-\d{2}-\d{2}$')
-    properties.update(vehicle_information=obj(vehicle), items={'type':'array','items':obj(item)},
+    properties.update(items={'type':'array','items':obj(item)},
         totals=obj({'subtotal':scalar('number'),'total_payment':scalar('number'),
                     'taxes':{'type':'array','items':obj({'label':scalar(), 'rate':scalar('number',minimum=0),'amount':scalar('number')})}}))
     return obj(properties)

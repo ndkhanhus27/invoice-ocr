@@ -9,12 +9,12 @@ from tests.fixtures import typed_invoice
 
 class InvoiceReviewTests(unittest.TestCase):
     def setUp(self):
-        from invoice_ocr.labeling.review import Store
+        from invoice_ocr.labeling.store import Store
         from invoice_ocr.storage.files import write_jsonl
         self.temp=tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.directory=Path(self.temp.name)
-        self.record={'label_format':'invoice-v3','document_id':'id1','split':'train','source':'demo.pdf',
+        self.record={'label_format':'invoice-v4','document_id':'id1','split':'train','source':'demo.pdf',
             'source_sha256':'f'*64,'images':[{'file':'data/train/id1/page_001.jpg','sha256':'a'*64},
             {'file':'data/train/id1/page_002.jpg','sha256':'b'*64}],
             'annotation':schema.parse_invoice(json.dumps(typed_invoice())),
@@ -23,7 +23,7 @@ class InvoiceReviewTests(unittest.TestCase):
         self.store=Store(self.directory)
 
     def editable(self):
-        from invoice_ocr.labeling.review import revision
+        from invoice_ocr.labeling.store import revision
         record=self.store.read('train')[0]
         record['_disk_revision']=revision(record)
         return record

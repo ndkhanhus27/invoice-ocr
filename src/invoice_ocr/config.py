@@ -105,18 +105,11 @@ def parse_args(argv=None):
             run.add_argument("--prompt", type=Path, default=configured_path(setting("PROMPT_PATH", "prompts/invoice.txt")))
             run.add_argument("--max-edge", type=positive, default=setting("MAX_EDGE", "1600"))
             run.add_argument("--max-new-tokens", type=positive, default=setting("MAX_NEW_TOKENS", "4096"))
-    db = sub.add_parser('db', help='Initialize PostgreSQL or load saved predictions')
-    db_sub = db.add_subparsers(dest='db_action', required=True)
-    db_sub.add_parser('init', help='Create the invoice_ocr schema without dropping data')
-    dbload = db_sub.add_parser('load', help='Load saved invoice-v3 predictions')
-    dbload.add_argument('--input', type=Path, required=True)
     sub.add_parser('evaluate', help='Compare reviewed labels and predictions (use evaluate --help)', add_help=False)
-    sub.add_parser('ui', help='Launch the Gradio upload interface (use ui --help)', add_help=False)
     label = sub.add_parser('label', help='Prepare, review, generate, verify or export labels')
     label_sub = label.add_subparsers(dest='label_action', required=True)
     for action in ('prepare', 'review', 'generate', 'verify', 'export'):
         label_sub.add_parser(action, help=f'{action.title()} invoice labels', add_help=False)
     args = parser.parse_args(remaining)
     args.env_file = env_file
-    args.database_url = setting("DATABASE_URL", os.environ.get("DATABASE_URL"))
     return args

@@ -10,11 +10,11 @@ import sys
 import time
 
 from invoice_ocr.config import ROOT
-from invoice_ocr.labeling.gemini import extract_one, pdf_source
+from invoice_ocr.labeling.generate import extract_one, pdf_source
 from invoice_ocr.storage.files import loads_exact, write_json, images_digest
 from invoice_ocr.labeling.comparison import annotation_hash, compare_annotations, has_content
 from invoice_ocr.contracts.invoice import validate_invoice
-from invoice_ocr.labeling.review import Store, revision
+from invoice_ocr.labeling.store import Store, revision
 
 
 def read_settings(path):
@@ -54,9 +54,15 @@ def apply_judgment(store, original, result):
     if (result.get('input_type') != 'pdf' or result.get('source') != original['source']
             or result.get('source_sha256') != original['source_sha256']):
         raise ValueError('Checker result does not match the original PDF')
+    first_prompt = (original.get('review') or {}).get('prompt_sha256')
+    migration = original.get('schema_migration') or {}
+    shared_prompt = first_prompt == result['prompt_sha256'] or (
+        migration.get('from') == 'invoice-v3' and migration.get('to') == 'invoice-v4'
+        and migration.get('source_prompt_sha256') == first_prompt
+        and migration.get('target_prompt_sha256') == result['prompt_sha256'])
     if ((original.get('review') or {}).get('input_type') != 'pdf'
             or (original.get('review') or {}).get('source_sha256') != original['source_sha256']
-            or (original.get('review') or {}).get('prompt_sha256') != result['prompt_sha256']):
+            or not shared_prompt):
         raise ValueError('First label must use the same original PDF and shared prompt')
     expected_images = images_digest(original['images'])
     if result.get('images_sha256') != expected_images or images_digest(result.get('images',[])) != expected_images:
@@ -97,7 +103,7 @@ def main(argv=None):
     parser.add_argument('--limit', type=int)
     parser.add_argument('--max-tokens', type=int, help='Output budget; defaults to CHECK_MAX_TOKENS or 8192')
     parser.add_argument('--request-interval', type=float, help='Seconds between requests; defaults to CHECK_REQUEST_INTERVAL or 5')
-    cache_root = ROOT/'judge/outputs' if (ROOT/'judge/outputs').is_dir() else ROOT/'outputs/labeling/verify'
+    cache_root = ROOT/'outputs/labeling/verify'
     parser.add_argument('--output', type=Path, default=cache_root)
     parser.add_argument('--plan', action='store_true', help='List work without an API call')
     parser.add_argument('--apply', action='store_true', help='Apply comparison and auto-review full matches')

@@ -13,14 +13,12 @@ from unittest.mock import patch
 
 
 def load_stream_command():
-    path = Path(__file__).resolve().parents[1] / "scripts/molab_benchmark.py"
-    source = path.read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    function = next(node for node in ast.walk(tree)
-                    if isinstance(node, ast.FunctionDef) and node.name == "stream_command")
-    scope = {}
-    exec(compile(ast.Module(body=[function], type_ignores=[]), str(path), "exec"), scope)
-    return scope["stream_command"]
+    from invoice_ocr.benchmark.runtime import stream_command
+    return stream_command
+
+def benchmark_scope():
+    from invoice_ocr.benchmark import runtime, sources, runner
+    return {**vars(runtime), **vars(sources), **vars(runner)}
 
 
 class MolabLoggingTests(unittest.TestCase):
@@ -71,21 +69,19 @@ print('finished', flush=True)
                              timeout=.1, heartbeat_seconds=.05)
 
     def test_start_message_is_visible_before_token_prompt(self):
-        path = Path(__file__).resolve().parents[1] / "scripts/molab_benchmark.py"
-        scope = {}
-        exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), scope)
-        scope["run_benchmark"] = lambda config, progress: {"status": "mocked"}
+        scope = benchmark_scope()
+        from invoice_ocr.benchmark import runner
         captured = io.StringIO()
         def enter_token(prompt):
             self.assertIn("Đã nhận lệnh chạy benchmark", captured.getvalue())
             self.assertIn("Đang chờ nhập HF token", captured.getvalue())
             return "test-placeholder"
-        with patch.dict(os.environ, {}, clear=True), patch("getpass.getpass", side_effect=enter_token), redirect_stdout(captured):
+        with patch.object(runner, "run_benchmark", return_value={"status":"mocked"}), patch.dict(os.environ, {}, clear=True), patch("getpass.getpass", side_effect=enter_token), redirect_stdout(captured):
             self.assertEqual(scope["run_from_notebook"]({}), {"status": "mocked"})
         self.assertNotIn("test-placeholder", captured.getvalue())
 
     def test_notebook_only_loads_and_calls_github_script(self):
-        path = Path(__file__).resolve().parents[1] / "notebooks/molab_gemma4.ipynb"
+        path = Path(__file__).resolve().parents[2] / "notebooks/molab_gemma4.ipynb"
         notebook = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(notebook["nbformat"], 4)
         sources = []
@@ -108,17 +104,13 @@ print('finished', flush=True)
         self.assertNotIn("ollama_version", source)
 
     def test_original_model_stops_on_32_gib_vram(self):
-        path = Path(__file__).resolve().parents[1] / "scripts/molab_benchmark.py"
-        scope = {}
-        exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), scope)
+        scope = benchmark_scope()
         with self.assertRaisesRegex(RuntimeError, "80 GiB"):
             scope["require_bf16_hardware"]({"bf16": True, "vram_free_gib": 32})
         scope["require_bf16_hardware"]({"bf16": True, "vram_free_gib": 90})
 
     def test_old_ollama_config_is_not_silently_used(self):
-        path = Path(__file__).resolve().parents[1] / "scripts/molab_benchmark.py"
-        scope = {}
-        exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), scope)
+        scope = benchmark_scope()
         with self.assertRaisesRegex(ValueError, "bản gốc"):
             scope["validate_bf16_config"]({"model": "gemma4:31b-it-q8_0"})
 
@@ -128,9 +120,7 @@ class MolabImageCacheTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        path = Path(__file__).resolve().parents[1] / "scripts/molab_benchmark.py"
-        scope = {}
-        exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), scope)
+        scope = benchmark_scope()
         self.materialize = scope["materialize_image_tree"]
         self.verify = scope["verify_image_files"]
 
@@ -191,9 +181,7 @@ class MolabGroundtruthTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.dataset = Path(self.temporary.name)
-        path = Path(__file__).resolve().parents[1] / "scripts/molab_benchmark.py"
-        scope = {}
-        exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), scope)
+        scope = benchmark_scope()
         self.load = scope["load_reviewed_groundtruth"]
 
     def write(self, folder, lines):

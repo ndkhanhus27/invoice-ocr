@@ -6,15 +6,13 @@ from decimal import Decimal
 import re
 import unicodedata
 from ..storage.files import dumps_exact as dumps
-from ..contracts.invoice import TEXT_KEYS, VEHICLE_KEYS, ITEM_KEYS, TOTAL_KEYS
+from ..contracts.invoice import TEXT_KEYS, ITEM_KEYS, TOTAL_KEYS
 
 MISSING = object()
 TEXT_FIELDS = frozenset({
-    'company_name', 'bill_to', 'ship_to', 'vehicle_information.make',
-    'vehicle_information.model', 'items[].description', 'totals.taxes[].label',
+    'company_name', 'bill_to', 'ship_to', 'items[].description', 'totals.taxes[].label',
 })
 NUMERIC_FIELDS = frozenset({
-    'vehicle_information.year', 'vehicle_information.odometer',
     'items[].quantity', 'items[].unit_price', 'items[].line_total',
     'totals.subtotal', 'totals.total_payment',
     'totals.taxes[].rate', 'totals.taxes[].amount',
@@ -111,7 +109,7 @@ class Scorer:
         self.text_counts = defaultdict(Counter)
         self.errors = []
         self.context = {}
-        for field in [*TEXT_KEYS, *('vehicle_information.'+k for k in VEHICLE_KEYS),
+        for field in [*TEXT_KEYS,
                       *('items[].'+k for k in ITEM_KEYS), *('totals.'+k for k in TOTAL_KEYS),
                       *('totals.taxes[].'+k for k in ('label', 'rate', 'amount'))]:
             self.counts[field]
@@ -177,10 +175,6 @@ class Scorer:
         bad = False
         for key in TEXT_KEYS:
             bad = self.cell(key, key, expected[key], prediction.get(key, MISSING)) or bad
-        vehicle = prediction.get('vehicle_information', {})
-        for key in VEHICLE_KEYS:
-            field = 'vehicle_information.'+key
-            bad = self.cell(field, field, expected['vehicle_information'][key], vehicle.get(key, MISSING)) or bad
         totals = prediction.get('totals', {})
         for key in TOTAL_KEYS:
             field = 'totals.'+key

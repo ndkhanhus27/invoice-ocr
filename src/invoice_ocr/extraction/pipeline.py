@@ -38,7 +38,7 @@ def extract(args, *, model_loader=None, image_loader=None, client_factory=None):
         identity = backend.check_model()  # Fail once at load time instead of repeating a failed 31B load per invoice.
     failures = 0
     for document, target in work:
-        record = {'label_format': 'invoice-v3', 'document_id': document.stem if document.is_file() else document.name,
+        record = {'label_format': 'invoice-v4', 'document_id': document.stem if document.is_file() else document.name,
                   'source': str(document.resolve()), 'backend': backend_name,
                   'model': args.ollama_model if backend_name == 'ollama' else args.model,
                   'model_revision': None, 'prompt_sha256': hashlib.sha256(prompt.encode()).hexdigest(),

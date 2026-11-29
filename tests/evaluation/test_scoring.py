@@ -7,15 +7,14 @@ import sys
 import tempfile
 import unittest
 from invoice_ocr.evaluation.runner import Scorer, evaluate, same
-from invoice_ocr.contracts.invoice import TEXT_KEYS, VEHICLE_KEYS, ITEM_KEYS
-from invoice_ocr.labeling.review import dumps
+from invoice_ocr.contracts.invoice import TEXT_KEYS, ITEM_KEYS
+from invoice_ocr.storage.files import dumps_exact as dumps
 from invoice_ocr.storage.files import images_digest
 from invoice_ocr.evaluation.scoring import canonical, edit_distance, match_rows
 
 
 def annotation():
     return {**dict.fromkeys(TEXT_KEYS),'company_name':'Seller','invoice_id':'0001',
-            'vehicle_information':dict.fromkeys(VEHICLE_KEYS),
             'items':[{**dict.fromkeys(ITEM_KEYS),'item_code':'A','description':'Part A','quantity':2,'line_total':Decimal('10.00')},
                      {**dict.fromkeys(ITEM_KEYS),'item_code':'B','description':'Part B','quantity':1,'line_total':Decimal('20.00')}],
             'totals':{'subtotal':Decimal('30.00'),'taxes':[],'total_payment':Decimal('30.00')}}
@@ -69,9 +68,9 @@ class EvaluationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as name:
             root=Path(name);truth=root/'labels.jsonl';pred=root/'raw';pred.mkdir()
             images=[{'file':'data/test/id/page_001.jpg','sha256':'a'*64}]
-            records=[{'label_format':'invoice-v3','document_id':doc,'source':doc,'images':images,'annotation':annotation()} for doc in ('id1','id2')]
+            records=[{'label_format':'invoice-v4','document_id':doc,'source':doc,'images':images,'annotation':annotation()} for doc in ('id1','id2')]
             truth.write_text(''.join(dumps(r)+'\n' for r in records),encoding='utf-8')
-            prediction={'label_format':'invoice-v3','document_id':'id1','images':images,'images_sha256':images_digest(images),'status':'ok','extraction':annotation()}
+            prediction={'label_format':'invoice-v4','document_id':'id1','images':images,'images_sha256':images_digest(images),'status':'ok','extraction':annotation()}
             (pred/'id1.json').write_text(dumps(prediction),encoding='utf-8')
             scorer=evaluate(truth,pred,root/'report')
             self.assertEqual(scorer.counts['schema_valid']['correct'],1)
@@ -86,10 +85,10 @@ class EvaluationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as name:
             root=Path(name);truth=root/'labels.jsonl';pred=root/'raw';pred.mkdir()
             images=[{'file':'page_001.jpg','sha256':'a'*64},{'file':'page_002.jpg','sha256':'b'*64}]
-            record={'label_format':'invoice-v3','document_id':'id','images':images,'annotation':annotation()}
+            record={'label_format':'invoice-v4','document_id':'id','images':images,'annotation':annotation()}
             truth.write_text(dumps(record)+'\n',encoding='utf-8')
             reversed_images=list(reversed(images))
-            result={'label_format':'invoice-v3','document_id':'id','images':reversed_images,
+            result={'label_format':'invoice-v4','document_id':'id','images':reversed_images,
                     'images_sha256':images_digest(reversed_images),'status':'ok','extraction':annotation()}
             (pred/'id.json').write_text(dumps(result),encoding='utf-8')
             scorer=evaluate(truth,pred,root/'report')
@@ -99,9 +98,9 @@ class EvaluationTests(unittest.TestCase):
     def test_duplicate_predictions_rejected(self):
         with tempfile.TemporaryDirectory() as name:
             root=Path(name);truth=root/'labels.jsonl';pred=root/'raw';pred.mkdir()
-            truth.write_text(dumps({'label_format':'invoice-v3','document_id':'id'})+'\n',encoding='utf-8')
+            truth.write_text(dumps({'label_format':'invoice-v4','document_id':'id'})+'\n',encoding='utf-8')
             for index in (1,2):
-                (pred/f'{index}.json').write_text(dumps({'label_format':'invoice-v3','document_id':'id'}),encoding='utf-8')
+                (pred/f'{index}.json').write_text(dumps({'label_format':'invoice-v4','document_id':'id'}),encoding='utf-8')
             with self.assertRaisesRegex(ValueError,'Multiple predictions'):
                 evaluate(truth,pred,root/'report')
 

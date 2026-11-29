@@ -5,11 +5,11 @@ import hashlib
 from pathlib import Path
 from invoice_ocr.config import ROOT
 from invoice_ocr.storage.files import EXTENSIONS, file_sha256, read_jsonl, write_jsonl
-from invoice_ocr.contracts.invoice import TEXT_KEYS, VEHICLE_KEYS, ITEM_KEYS, validate_invoice
+from invoice_ocr.contracts.invoice import TEXT_KEYS, ITEM_KEYS, validate_invoice
 
 
 def blank():
-    return {**dict.fromkeys(TEXT_KEYS), 'vehicle_information': dict.fromkeys(VEHICLE_KEYS),
+    return {**dict.fromkeys(TEXT_KEYS),
             'items': [], 'totals': {'subtotal': None, 'taxes': [], 'total_payment': None}}
 
 
@@ -55,8 +55,8 @@ def build(output):
         path = annotations/(split+'.jsonl')
         if path.exists():
             for record in read_jsonl(path):
-                if record.get('label_format') != 'invoice-v3':
-                    raise ValueError('Expected current invoice-v3 labels; refusing to overwrite: '+str(path))
+                if record.get('label_format') != 'invoice-v4':
+                    raise ValueError('Expected current invoice-v4 labels; refusing to overwrite: '+str(path))
                 existing[record['source']] = record
     generated = {}
     for split in ('train','valid','test'):
@@ -77,7 +77,7 @@ def build(output):
                     raise ValueError('Image content changed; refusing to relink labels: ' + relative)
                 record = previous
             else:
-                record = {'label_format': 'invoice-v3', 'document_id': document_id, 'split': split,
+                record = {'label_format': 'invoice-v4', 'document_id': document_id, 'split': split,
                           'source': relative, 'source_sha256': sha, 'vendor_folder': source.parent.name,
                           'images': images, 'review_status': 'needs_review', 'annotation': blank(),
                           'verification': {'status':'unlabeled'},
@@ -90,8 +90,6 @@ def build(output):
         write_jsonl(annotations/(split+'.jsonl'), records)
         print(split, len(records), 'invoices,', sum(len(r['images']) for r in records), 'images,',
               sum(r['review_status']=='reviewed' for r in records), 'reviewed', flush=True)
-    from invoice_ocr.labeling.review import REVIEW_HTML
-    (output/"review.html").write_text(REVIEW_HTML, encoding="utf-8")
     print('Original PDFs preserved. Start: invoice-ocr label review', flush=True)
 
 

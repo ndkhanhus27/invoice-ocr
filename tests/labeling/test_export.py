@@ -15,7 +15,9 @@ class ExportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name in ('src/invoice_ocr/cli.py', 'app/ui.py', 'scripts/setup_gpu.py', 'database/schema.sql',
-                         'requirements/gpu.txt', 'configs/transformers.env.example', 'prompts/invoice.txt', 'pyproject.toml'):
+                         'requirements/gpu.txt', 'configs/transformers.env.example', 'prompts/invoice.txt', 'pyproject.toml',
+                         'src/invoice_ocr/review/static/index.html', 'src/invoice_ocr/review/static/review.css',
+                         'src/invoice_ocr/review/static/review.js'):
                 target = root/name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text('test')
@@ -34,7 +36,12 @@ class ExportTests(unittest.TestCase):
                 self.assertIn('src/invoice_ocr/cli.py', names)
                 self.assertIn('requirements/gpu.txt', names)
                 self.assertIn('pyproject.toml', names)
+                self.assertIn('src/invoice_ocr/review/static/index.html', names)
+                self.assertIn('src/invoice_ocr/review/static/review.css', names)
+                self.assertIn('src/invoice_ocr/review/static/review.js', names)
                 self.assertIn('groundtruth/reviewed/valid.jsonl', names)
                 self.assertNotIn('.env', names)
                 self.assertNotIn('.env.labeling', names)
+                self.assertNotIn('app/ui.py', names)
+                self.assertNotIn('database/schema.sql', names)
                 self.assertEqual(zipped.read('data/valid/doc/page_001.jpg'), b'original-image')

@@ -11,15 +11,14 @@ from types import SimpleNamespace
 from decimal import Decimal
 ROOT = Path(__file__).resolve().parents[2]
 from invoice_ocr.storage.files import write_jsonl, read_jsonl, dumps_exact, images_digest, file_sha256
-from invoice_ocr.contracts.invoice import TEXT_KEYS, VEHICLE_KEYS
+from invoice_ocr.contracts.invoice import TEXT_KEYS
 from invoice_ocr.labeling.comparison import compare_annotations, has_content
-from invoice_ocr.labeling.review import Store, revision
-from invoice_ocr.labeling import verify as checker, gemini as labeler
+from invoice_ocr.labeling.store import Store, revision
+from invoice_ocr.labeling import verify as checker, generate as labeler
 
 
 def label():
     return {**dict.fromkeys(TEXT_KEYS),'company_name':'Seller LTD','invoice_id':'0001',
-            'vehicle_information':dict.fromkeys(VEHICLE_KEYS),
             'items':[{'item_code':'A','description':'Part A','quantity':2,
                       'unit_price':Decimal('5.00'),'line_total':Decimal('10.00')}],
             'totals':{'subtotal':10,'taxes':[],'total_payment':10}}
@@ -43,7 +42,7 @@ class JudgmentTests(unittest.TestCase):
             path.parent.mkdir(parents=True,exist_ok=True)
             path.write_bytes(b'fake-image-'+str(i).encode())
             images.append({'file':path.relative_to(self.root).as_posix(),'sha256':file_sha256(path)})
-        self.original = {'label_format':'invoice-v3','document_id':'doc','split':'train',
+        self.original = {'label_format':'invoice-v4','document_id':'doc','split':'train',
             'source':'data_split/train/demo.pdf','source_sha256':file_sha256(source),'images':images,'annotation':label(),
             'auto_labeled':True,'review_status':'needs_review','verification':{'status':'pending'},
             'review':{'action':'pending_verification','model':'gemini-3.1-flash-lite','reviewed_at':None,
@@ -132,7 +131,7 @@ class JudgmentTests(unittest.TestCase):
 
 
     def test_two_empty_labels_are_not_automatically_accepted(self):
-        empty={**dict.fromkeys(TEXT_KEYS),'vehicle_information':dict.fromkeys(VEHICLE_KEYS),
+        empty={**dict.fromkeys(TEXT_KEYS),
                'items':[],'totals':{'subtotal':None,'taxes':[],'total_payment':None}}
         self.assertFalse(has_content(empty))
         self.assertEqual(compare_annotations(empty,empty)[0]['field'],'__evidence__')

@@ -46,9 +46,10 @@ def package(directory, split):
     archive = ROOT/('invoice-reviewed-'+split+'.zip')
     temporary = archive.with_suffix('.zip.tmp')
     # Whitelist source/assets; never include .env, local caches or unrelated labels.
-    patterns = {'src': '*.py', 'app': '*.py', 'scripts': '*.py', 'database': '*.sql',
+    patterns = {'src': '*.py', 'scripts': '*.py',
                 'requirements': '*.txt', 'configs': '*.env.example', 'prompts': '*.txt'}
     files = [p for directory, pattern in patterns.items() for p in (ROOT/directory).rglob(pattern)]
+    files.extend(p for p in (ROOT/'src/invoice_ocr/review/static').glob('*') if p.suffix in ('.html', '.css', '.js'))
     files.append(ROOT/'pyproject.toml')
     with ZipFile(temporary, 'w', ZIP_DEFLATED) as z:
         for path in files:

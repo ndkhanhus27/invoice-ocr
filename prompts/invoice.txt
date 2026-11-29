@@ -36,17 +36,6 @@ FIELDS
   Do not prefer CAD, AUD, or any dataset-specific currency. Check for cross-border billing and explicit exceptions. Conflicting or insufficient evidence -> null.
   Never convert printed monetary amounts.
 
-VEHICLE_INFORMATION
-- vin: Printed VIN, including a partial VIN if that is all that is visible. Do not pad or decode it.
-- licence_plate: Vehicle registration plate, not a driver's licence.
-- year: Explicit vehicle model year as an integer; null when ambiguous.
-- make/model: Explicit vehicle manufacturer and model, not the invoice vendor.
-- unit: Fleet/vehicle unit identifier; always string/null.
-- odometer: Original numeric reading, without its unit. Printed zero is valid. Do not convert the measurement.
-- odometer_unit: "km", "mi", or null, only when indicated. KMS/Kilometers -> km; Miles -> mi. Do not infer from vehicle make, country, or reading size.
-- driver_licence: Explicit driver's licence number, not a driver's name. A blank label -> null.
-- Do not infer year, make, or model from VIN or plate. Keep each unsupported subfield null.
-
 ITEMS
 Extract each distinct billed or explicitly free product, service, part, and fee row in page/row order.
 - item_code: Explicit part/service code only.
@@ -77,17 +66,6 @@ OUTPUT SCHEMA
   "date": null,
   "purchase_order": null,
   "currency": null,
-  "vehicle_information": {
-    "vin": null,
-    "licence_plate": null,
-    "year": null,
-    "make": null,
-    "model": null,
-    "unit": null,
-    "odometer": null,
-    "odometer_unit": null,
-    "driver_licence": null
-  },
   "items": [],
   "totals": {
     "subtotal": null,

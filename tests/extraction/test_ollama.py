@@ -15,18 +15,14 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-from invoice_ocr.config import parse_args
 from invoice_ocr.extraction.pipeline import extract as extract_ollama
 from invoice_ocr.storage.files import dumps_exact, loads_exact
 from invoice_ocr.extraction.backends.ollama import OllamaClient, OllamaError
-from invoice_ocr.contracts.invoice import TEXT_KEYS, VEHICLE_KEYS
-from scripts.setup_local import ensure_config, update_env
-from app.service import UploadService
+from invoice_ocr.contracts.invoice import TEXT_KEYS
 
 
 def answer():
     return {**dict.fromkeys(TEXT_KEYS), 'purchase_order': '000042', 'currency': 'USD',
-            'vehicle_information': dict.fromkeys(VEHICLE_KEYS),
             'items': [{'item_code': 'A', 'description': 'Service', 'quantity': 1,
                        'unit_price': Decimal('12.3456'), 'line_total': Decimal('12.3456')}],
             'totals': {'subtotal': Decimal('12.3456'), 'taxes': [], 'total_payment': Decimal('12.3456')}}
@@ -112,14 +108,12 @@ class OllamaTests(unittest.TestCase):
             OllamaClient(self.args).generate([image], 'test')
         self.assertNotIn('num_gpu', self.requests[-1][1]['options'])
 
-    def test_bad_json_keeps_raw_text_but_cannot_be_saved(self):
+    def test_bad_json_keeps_raw_text_without_valid_extraction(self):
         type(self).response['message']['content'] = 'not json'
         self.assertEqual(extract_ollama(self.args), 1)
         result = self.read_result()
         self.assertEqual(result['raw_text'], 'not json')
         self.assertNotIn('extraction', result)
-        with self.assertRaises(ValueError):
-            UploadService(self.args).save(result)
 
     def test_truncated_valid_json_is_still_rejected(self):
         type(self).response['done_reason'] = 'length'
@@ -147,28 +141,6 @@ class OllamaTests(unittest.TestCase):
         with self.assertRaisesRegex(OllamaError, 'HTTP 500') as error:
             client.generate([], '')
         self.assertNotIn('sensitive', str(error.exception))
-
-    def test_upload_uses_ollama_and_produces_db_ready_record(self):
-        self.args.database_url = None
-        status, text, download, result = UploadService(self.args).run(
-            list(map(str, sorted(self.document.iterdir()))))
-        self.assertIn('000042', status)
-        self.assertEqual(result['backend'], 'ollama')
-        self.assertTrue(Path(download).is_file())
-        self.assertEqual(loads_exact(text), answer())
-        self.assertEqual(result['status'], 'ok')
-
-    def test_config_cli_overrides_env_and_existing_config_is_preserved(self):
-        path = self.root/'run.env'
-        path.write_text('INVOICE_DATABASE_URL=postgresql://user:secret@localhost/db\nINVOICE_MODEL_ID=existing\n')
-        with patch.dict('os.environ', {}, clear=True):
-            ensure_config(path)
-            update_env(path, {'INVOICE_OLLAMA_MODEL': 'qwen3-vl:2b'})
-            args = parse_args(['--env-file', str(path), 'extract', '--ollama-device', 'auto'])
-        self.assertEqual(args.backend, 'ollama')
-        self.assertEqual(args.ollama_device, 'auto')
-        self.assertEqual(args.database_url, 'postgresql://user:secret@localhost/db')
-        self.assertIn('INVOICE_MODEL_ID=existing', path.read_text())
 
 
 if __name__ == '__main__':

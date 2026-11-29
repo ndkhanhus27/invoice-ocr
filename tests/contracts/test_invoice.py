@@ -3,13 +3,12 @@ import copy
 from decimal import Decimal
 import unittest
 
-from invoice_ocr.contracts.invoice import TEXT_KEYS, VEHICLE_KEYS, parse_invoice, validate_invoice
+from invoice_ocr.contracts.invoice import TEXT_KEYS, parse_invoice, validate_invoice
 from invoice_ocr.storage.files import dumps_exact
 
 
 def invoice():
     return {**dict.fromkeys(TEXT_KEYS), 'invoice_id': '0001', 'purchase_order': '00042',
-            'vehicle_information': dict.fromkeys(VEHICLE_KEYS),
             'items': [{'item_code': None, 'description': 'Part', 'quantity': 1,
                        'unit_price': Decimal('12.3456'), 'line_total': Decimal('12.3456')}],
             'totals': {'subtotal': Decimal('12.3456'), 'taxes': [], 'total_payment': Decimal('12.3456')}}
