@@ -13,7 +13,7 @@ def main(argv=None):
     bootstrap = argparse.ArgumentParser(add_help=False)
     bootstrap.add_argument('--env-file')
     selected, forwarded = bootstrap.parse_known_args(argv)
-    if len(forwarded) >= 2 and forwarded[0] == 'template' and forwarded[1] in ('prepare', 'split', 'review'):
+    if len(forwarded) >= 2 and forwarded[0] == 'template' and forwarded[1] in ('prepare', 'split', 'review', 'embed', 'evaluate'):
         return importlib.import_module('invoice_ocr.templates.'+forwarded[1]).main(forwarded[2:]) or 0
     if forwarded and forwarded[0] == 'evaluate':
         module = 'invoice_ocr.evaluation.runner'

@@ -20,7 +20,7 @@ class CLITests(unittest.TestCase):
         runner.assert_called_once_with(['--output', 'templates.csv'])
 
     def test_template_split_and_review_routes(self):
-        for action in ('split', 'review'):
+        for action in ('split', 'review', 'embed', 'evaluate'):
             runner = Mock(return_value=0)
             with patch('invoice_ocr.cli.importlib.import_module', return_value=SimpleNamespace(main=runner)) as load:
                 self.assertEqual(main(['template',action,'--help']),0)

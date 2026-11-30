@@ -29,6 +29,12 @@ test chỉ chấm cuối. `template review` tạo lại HTML. Nếu chuyển b�
 
 ## Molab
 
+Baseline ViT: `notebooks/vit_baseline.ipynb` có ô nhập GitHub token (repo private) và HF token.
+Giữ trọng số ViT-B/16; train làm gallery, valid làm query; mặc định chưa dùng test/reference.
+Local: cài `requirements/vit.txt`, chạy `python -m invoice_ocr template embed`, rồi
+`python -m invoice_ocr template evaluate`. Kết quả ở `outputs/vit-baseline/`: embedding,
+Recall@1/5, CSV nhận nhầm và HTML có ảnh. Dùng thư mục output mới khi chạy lại.
+
 Push code lên GitHub, import `notebooks/molab_gemma4.ipynb` rồi chạy các cell từ trên xuống.
 Notebook tự lấy code và full dataset HF private; nhập token qua ô ẩn/secret.
 Model `google/gemma-4-31B-it` bản gốc BF16 chạy bằng Transformers, Linux Python ≥3.12;

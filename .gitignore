@@ -7,6 +7,7 @@ dist/
 models/
 outputs/
 /invoice-results/
+/vit-runs/
 .env
 .env.*
 !.env.example

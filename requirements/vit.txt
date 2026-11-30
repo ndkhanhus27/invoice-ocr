@@ -1,0 +1,7 @@
+# Retains an existing compatible CUDA torch build on Molab.
+torch>=2.4,<3
+transformers>=4.57.1,<6
+huggingface-hub>=0.34,<2
+numpy>=1.26,<3
+Pillow>=10,<13
+safetensors>=0.6,<1

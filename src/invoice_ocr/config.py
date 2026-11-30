@@ -110,6 +110,8 @@ def parse_args(argv=None):
     template_sub.add_parser('prepare', help='Build template manifest (use template prepare --help)', add_help=False)
     template_sub.add_parser('split', help='Split by template (use template split --help)', add_help=False)
     template_sub.add_parser('review', help='Render template HTML (use template review --help)', add_help=False)
+    template_sub.add_parser('embed', help='Frozen ViT first-page embeddings (use template embed --help)', add_help=False)
+    template_sub.add_parser('evaluate', help='Train gallery retrieval (use template evaluate --help)', add_help=False)
     sub.add_parser('evaluate', help='Compare reviewed labels and predictions (use evaluate --help)', add_help=False)
     label = sub.add_parser('label', help='Prepare, review, generate, verify or export labels')
     label_sub = label.add_subparsers(dest='label_action', required=True)
