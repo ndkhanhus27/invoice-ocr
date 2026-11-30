@@ -6,6 +6,7 @@ from pathlib import Path
 
 from invoice_ocr.config import ROOT
 from invoice_ocr.contracts.invoice import validate_invoice
+from invoice_ocr.dataset import SPLITS
 from invoice_ocr.storage.files import read_jsonl, write_jsonl, loads_exact, dumps_exact
 from .comparison import annotation_hash, refresh_verification
 
@@ -60,7 +61,7 @@ def migrate_directory(directory):
     with store.lock, store.disk_lock():
         converted = {}
         for folder in ('annotations', 'reviewed'):
-            for split in ('train', 'valid', 'test'):
+            for split in SPLITS:
                 path = directory / folder / (split+'.jsonl')
                 if not path.is_file():
                     continue

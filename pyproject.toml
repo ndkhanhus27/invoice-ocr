@@ -14,7 +14,8 @@ invoice-ocr = "invoice_ocr.cli:entrypoint"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-packages = ["invoice_ocr", "invoice_ocr.contracts", "invoice_ocr.storage", "invoice_ocr.extraction", "invoice_ocr.extraction.backends", "invoice_ocr.evaluation", "invoice_ocr.labeling", "invoice_ocr.review", "invoice_ocr.benchmark"]
+packages = ["invoice_ocr", "invoice_ocr.contracts", "invoice_ocr.storage", "invoice_ocr.extraction", "invoice_ocr.extraction.backends", "invoice_ocr.evaluation", "invoice_ocr.labeling", "invoice_ocr.review", "invoice_ocr.benchmark", "invoice_ocr.templates"]
 
 [tool.setuptools.package-data]
 "invoice_ocr.review" = ["static/*.html", "static/*.css", "static/*.js"]
+"invoice_ocr.templates" = ["review.html"]

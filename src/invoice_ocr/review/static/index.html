@@ -8,7 +8,7 @@
 <body>
 <header><h1>Gán nhãn hóa đơn từ ảnh</h1><div class="hint">Nhãn hiện tại → kiểm tra bằng model độc lập → khớp toàn bộ: tự reviewed; có lệch/lỗi: bạn đối chiếu ảnh và xác nhận.</div></header>
 <div class="toolbar">
-<select id="split" aria-label="Tập"><option>train</option><option>valid</option><option>test</option></select>
+<select id="split" aria-label="Tập"><option>train</option><option>valid</option><option>test</option><option>reference</option></select>
 <input id="search" placeholder="Tìm mã / vendor / tên gốc">
 <select id="filter"><option value="attention" selected>Có lệch / lỗi — cần kiểm tra</option><option value="pending">Nhãn hiện tại — chờ bộ kiểm tra độc lập</option><option value="unlabeled">Chưa có nhãn ban đầu</option><option value="agreed">Hai kết quả khớp — tự reviewed</option><option value="reviewed">Đã reviewed — tất cả</option><option value="needs_review">Chưa reviewed — tất cả</option><option value="all">Tất cả</option></select>
 <button id="prev">←</button><select id="doc" aria-label="Hóa đơn"></select><button id="next">→</button>

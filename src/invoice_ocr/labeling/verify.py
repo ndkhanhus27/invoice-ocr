@@ -11,6 +11,7 @@ import time
 
 from invoice_ocr.config import ROOT
 from invoice_ocr.labeling.generate import extract_one, pdf_source
+from invoice_ocr.dataset import SPLITS
 from invoice_ocr.storage.files import loads_exact, write_json, images_digest
 from invoice_ocr.labeling.comparison import annotation_hash, compare_annotations, has_content
 from invoice_ocr.contracts.invoice import validate_invoice
@@ -95,7 +96,7 @@ def apply_judgment(store, original, result):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--split', choices=('train','valid','test','all'), default='all')
+    parser.add_argument('--split', choices=(*SPLITS,'all'), default='all')
     parser.add_argument('--groundtruth', type=Path, default=ROOT/'groundtruth')
     parser.add_argument('--env-file', type=Path, default=ROOT/'.env.labeling')
     parser.add_argument('--model', help='Independent checker; otherwise CHECK_MODEL in .env.labeling')
@@ -114,7 +115,7 @@ def main(argv=None):
         parser.error('limit and max-tokens must be positive')
     if args.reset and (args.document_id or args.limit or args.plan or args.apply or args.overwrite):
         parser.error('--reset applies to entire selected splits; use it alone with --split')
-    splits = ('train','valid','test') if args.split == 'all' else (args.split,)
+    splits = SPLITS if args.split == 'all' else (args.split,)
     store = Store(args.groundtruth)
     if args.reset:
         for split, count in store.reset(splits).items():

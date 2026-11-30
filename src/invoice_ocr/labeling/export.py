@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 from invoice_ocr.config import ROOT
+from invoice_ocr.dataset import SPLITS
 from invoice_ocr.storage.files import read_jsonl, write_jsonl, dumps_exact, file_sha256, image_entries
 from invoice_ocr.contracts.invoice import validate_invoice
 
@@ -22,10 +23,11 @@ def reviewed_records(records):
     return selected
 
 
-def export(directory, splits=('train','valid','test')):
+def export(directory, splits=SPLITS):
     directory = directory.resolve()
     for split in splits:
-        source_records = read_jsonl(directory/'annotations'/(split+'.jsonl'))
+        path = directory/'annotations'/(split+'.jsonl')
+        source_records = [] if split == 'reference' and not path.exists() else read_jsonl(path)
         records = reviewed_records(source_records)
         for record in source_records:
             if record.get('review_status') != 'reviewed' or 'editor_draft' in record:
@@ -73,10 +75,10 @@ def package(directory, split):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--groundtruth', type=Path, default=ROOT/'groundtruth')
-    parser.add_argument('--split', choices=('train','valid','test','all'), default='all')
+    parser.add_argument('--split', choices=(*SPLITS,'all'), default='all')
     parser.add_argument('--zip', action='store_true')
     args = parser.parse_args(argv)
-    splits = ('train','valid','test') if args.split=='all' else (args.split,)
+    splits = SPLITS if args.split=='all' else (args.split,)
     export(args.groundtruth, splits)
     if args.zip:
         for split in splits:

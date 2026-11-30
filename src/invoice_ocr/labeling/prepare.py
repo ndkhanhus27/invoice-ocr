@@ -4,6 +4,7 @@ import argparse
 import hashlib
 from pathlib import Path
 from invoice_ocr.config import ROOT
+from invoice_ocr.dataset import SPLITS
 from invoice_ocr.storage.files import EXTENSIONS, file_sha256, read_jsonl, write_jsonl
 from invoice_ocr.contracts.invoice import TEXT_KEYS, ITEM_KEYS, validate_invoice
 
@@ -51,7 +52,7 @@ def build(output):
     annotations = output / 'annotations'
     annotations.mkdir(parents=True, exist_ok=True)
     existing = {}
-    for split in ('train','valid','test'):
+    for split in SPLITS:
         path = annotations/(split+'.jsonl')
         if path.exists():
             for record in read_jsonl(path):
@@ -59,7 +60,7 @@ def build(output):
                     raise ValueError('Expected current invoice-v4 labels; refusing to overwrite: '+str(path))
                 existing[record['source']] = record
     generated = {}
-    for split in ('train','valid','test'):
+    for split in SPLITS:
         records = []
         source_root = ROOT/'data_split'/split
         sources = sorted(p for p in source_root.rglob('*') if p.is_file() and p.suffix.lower() in EXTENSIONS | {'.pdf'})

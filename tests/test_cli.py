@@ -12,6 +12,21 @@ from tests.contracts.test_invoice import invoice
 
 
 class CLITests(unittest.TestCase):
+    def test_template_prepare_routes_to_its_module(self):
+        runner = Mock(return_value=None)
+        with patch('invoice_ocr.cli.importlib.import_module', return_value=SimpleNamespace(main=runner)) as load:
+            self.assertEqual(main(['template', 'prepare', '--output', 'templates.csv']), 0)
+        load.assert_called_once_with('invoice_ocr.templates.prepare')
+        runner.assert_called_once_with(['--output', 'templates.csv'])
+
+    def test_template_split_and_review_routes(self):
+        for action in ('split', 'review'):
+            runner = Mock(return_value=0)
+            with patch('invoice_ocr.cli.importlib.import_module', return_value=SimpleNamespace(main=runner)) as load:
+                self.assertEqual(main(['template',action,'--help']),0)
+            load.assert_called_once_with('invoice_ocr.templates.'+action)
+            runner.assert_called_once_with(['--help'])
+
     def test_review_keeps_its_labeling_interface(self):
         runner = Mock(return_value=None)
         with patch('invoice_ocr.cli.importlib.import_module', return_value=SimpleNamespace(main=runner)):

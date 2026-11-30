@@ -5,6 +5,7 @@ import time
 import hashlib
 import secrets
 import threading
+from invoice_ocr.dataset import SPLITS
 from invoice_ocr.storage.files import dumps_exact as dumps, read_jsonl, write_jsonl, images_digest
 from invoice_ocr.contracts.invoice import validate_invoice
 from .export import reviewed_records
@@ -69,14 +70,15 @@ class Store:
             return changed
 
     def read(self, split):
-        if split not in ('train','valid','test'):
+        if split not in SPLITS:
             raise ValueError('Invalid split')
-        return read_jsonl(self.directory/'annotations'/(split+'.jsonl'))
+        path = self.directory/'annotations'/(split+'.jsonl')
+        return [] if split == 'reference' and not path.exists() else read_jsonl(path)
 
     def dataset(self):
         with self.lock, self.disk_lock():
             records = []
-            for split in ('train','valid','test'):
+            for split in SPLITS:
                 for record in self.read(split):
                     record['_disk_revision'] = revision(record)
                     records.append(record)

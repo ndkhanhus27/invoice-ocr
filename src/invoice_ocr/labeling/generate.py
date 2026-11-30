@@ -9,6 +9,7 @@ import sys
 import time
 
 from invoice_ocr.config import ROOT
+from invoice_ocr.dataset import SPLITS
 from invoice_ocr.storage.files import read_jsonl, loads_exact, write_json, file_sha256, images_digest
 from invoice_ocr.contracts.invoice import invoice_json_schema as response_schema, parse_invoice, validate_invoice
 from invoice_ocr.labeling.store import Store, revision
@@ -115,7 +116,7 @@ def auto_labeled(record):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--env-file',type=Path,default=ROOT/'.env.labeling')
-    parser.add_argument('--split',choices=('train','valid','test'),default='train')
+    parser.add_argument('--split',choices=SPLITS,default='train')
     parser.add_argument('--groundtruth',type=Path,default=ROOT/'groundtruth')
     parser.add_argument('--output',type=Path,help='Default: outputs/labeling/generate/<split>')
     parser.add_argument('--model',help='Overrides GEMINI_MODEL')

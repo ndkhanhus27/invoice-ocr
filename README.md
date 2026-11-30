@@ -15,6 +15,18 @@ Trong venv, chạy `python -m invoice_ocr label review` để review;
 Chuẩn bị PDF/gán nhãn API cần `pip install -r requirements/labeling.txt`.
 Cấu hình mẫu ở `configs/`; dùng `--help` cho từng lệnh.
 
+`python -m invoice_ocr template prepare` tạo `groundtruth/templates.csv`: mỗi hóa đơn
+một dòng, chỉ trang đầu dùng nhận diện ViT. Bạn gán `template_id`; chạy lại giữ nhãn đã gán.
+Lệnh này không train model hoặc di chuyển ảnh.
+
+Một split chung cho ViT, registry và extraction: `template split --seed 42` xem kế hoạch;
+thêm `--apply` để chuyển ảnh/PDF, nhãn, cache và staging HF. Chạy qua `python -m invoice_ocr`.
+Chia theo template và chống trùng nội dung: tối thiểu 2 train + 1 valid + 1 test;
+nhóm dưới 4 hóa đơn độc lập vào reference, không tính benchmark chính.
+Reference registry chỉ chọn từ train cho các nhóm benchmark. Valid dùng điều chỉnh;
+test chỉ chấm cuối. `template review` tạo lại HTML. Nếu chuyển bị ngắt, chạy lại
+`template split --apply` để tiếp tục; không chỉnh dữ liệu khi đang chuyển.
+
 ## Molab
 
 Push code lên GitHub, import `notebooks/molab_gemma4.ipynb` rồi chạy các cell từ trên xuống.
@@ -31,9 +43,10 @@ Log/kết quả ở `invoice-results/<run-id>/`; tải ZIP về trước khi run
 | `scripts/`, `notebooks/` | Bootstrap Molab, setup GPU, chia dataset |
 | `configs/`, `requirements/`, `prompts/`, `tests/` | Cấu hình, dependency, prompt, kiểm thử |
 | `Invoice High Accuracy v2/` | Tài liệu nguồn ban đầu |
-| `data_split/` | PDF chia train/valid/test |
+| `data_split/` | PDF chia train/valid/test/reference |
 | `data/` | Ảnh từng trang dùng cho model và review |
 | `groundtruth/annotations/`, `groundtruth/reviewed/` | Nhãn đang review / nhãn đã duyệt |
+| `groundtruth/templates.csv`, `templates.html` | Nhóm và split chung / trang xem ảnh |
 | `outputs/labeling/generate/`, `outputs/labeling/verify/` | Cache model gán nhãn / kiểm tra |
 | `outputs/` | Kết quả benchmark cũ và logs/local |
 | `tmp/hf-dataset/` | Bản staging upload HF, không sửa nhãn ở đây để review |
@@ -41,6 +54,7 @@ Log/kết quả ở `invoice-results/<run-id>/`; tải ZIP về trước khi run
 Nhãn chính đã chuyển sang v4 trực tiếp, không backup. Dữ liệu HF cũ được chuyển
 trong bộ nhớ khi benchmark. Prediction v3 cần chạy lại; cache API khác prompt cần
 output mới hoặc `--overwrite`. Không commit dữ liệu, `.env`, token hay checkpoint.
+Split random cũ đã thay bằng split theo template; kết quả benchmark cũ ở outputs chỉ để đối chiếu.
 
 ## Kiểm thử
 
