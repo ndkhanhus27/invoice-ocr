@@ -29,7 +29,8 @@ test chỉ chấm cuối. `template review` tạo lại HTML. Nếu chuyển b�
 
 ## Molab
 
-Baseline ViT: `notebooks/vit_baseline.ipynb` có ô nhập GitHub token (repo private) và HF token.
+Baseline ViT: `notebooks/vit_baseline.ipynb` tự đọc secret/biến môi trường `GITHUB_TOKEN`
+(repo private) và `HF_TOKEN`; không hỏi nhập token, không lưu token vào kết quả.
 Giữ trọng số ViT-B/16; train làm gallery, valid làm query; mặc định chưa dùng test/reference.
 Local: cài `requirements/vit.txt`, chạy `python -m invoice_ocr template embed`, rồi
 `python -m invoice_ocr template evaluate`. Kết quả ở `outputs/vit-baseline/`: embedding,

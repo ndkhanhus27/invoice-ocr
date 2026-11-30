@@ -213,7 +213,7 @@ class EmbeddingPipelineTests(unittest.TestCase):
 
 
 class NotebookTests(unittest.TestCase):
-    def test_private_repo_tokens_are_prompted_not_saved_and_cells_parse(self):
+    def test_private_repo_tokens_read_environment_without_prompts_and_cells_parse(self):
         root=Path(__file__).resolve().parents[2]
         notebook=json.loads((root/'notebooks/vit_baseline.ipynb').read_text(encoding='utf-8'))
         sources=[]
@@ -224,9 +224,20 @@ class NotebookTests(unittest.TestCase):
                 source=''.join(cell['source']);ast.parse(source);sources.append(source)
         source='\n'.join(sources)
         self.assertIn('GITHUB_PRIVATE = True',source)
-        self.assertIn('getpass.getpass("GitHub token',source)
-        self.assertIn('getpass.getpass("HF token',source)
-        self.assertIn('"Bearer " + github_token',source)
+        self.assertIn('GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN"',source)
+        self.assertIn('HF_TOKEN = os.environ.get("HF_TOKEN"',source)
+        self.assertIn('"Bearer " + GITHUB_TOKEN',source)
+        self.assertNotIn('getpass',source)
         self.assertIn('run_notebook(',source)
         self.assertNotIn('ghp_',source)
         self.assertNotIn('def retrieve(',source)
+        config=sources[0]
+        scope={}
+        with patch.dict(os.environ,{'GITHUB_TOKEN':' mock-github ','HF_TOKEN':' mock-hf '},clear=True):
+            exec(compile(config,'notebook-config','exec'),scope)
+        self.assertEqual(scope['GITHUB_TOKEN'],'mock-github')
+        self.assertEqual(scope['HF_TOKEN'],'mock-hf')
+        with patch.dict(os.environ,{},clear=True), self.assertRaisesRegex(ValueError,'GITHUB_TOKEN'):
+            exec(compile(config,'notebook-config','exec'),{})
+        with patch.dict(os.environ,{'GITHUB_TOKEN':'mock-github'},clear=True), self.assertRaisesRegex(ValueError,'HF_TOKEN'):
+            exec(compile(config,'notebook-config','exec'),{})
