@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from PIL import Image
 from invoice_ocr.templates.pipeline import process
@@ -75,6 +75,15 @@ class RegistryTests(unittest.TestCase):
             if cell['cell_type']=='code':
                 ast.parse(''.join(cell['source']))
                 self.assertEqual(cell['outputs'],[])
+
+    def test_notebook_public_ignores_stale_token_private_reads_it(self):
+        notebook=Path(__file__).resolve().parents[2]/'notebooks/registry_demo.ipynb'
+        source=''.join(json.loads(notebook.read_text(encoding='utf-8'))['cells'][1]['source'])
+        with patch.dict('os.environ',{'HF_TOKEN':'mock-hf','GITHUB_TOKEN':'stale-github'},clear=True):
+            public={}; exec(compile(source,'config','exec'),public)
+            self.assertEqual(public['GITHUB_TOKEN'],'')
+            private={}; exec(compile(source.replace('GITHUB_ACCESS = "public"','GITHUB_ACCESS = "private"'),'config','exec'),private)
+            self.assertEqual(private['GITHUB_TOKEN'],'stale-github')
 
 
 @unittest.skipUnless(importlib.util.find_spec('cv2'),'OpenCV optional, not installed locally')
