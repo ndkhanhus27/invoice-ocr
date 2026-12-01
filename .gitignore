@@ -8,6 +8,7 @@ models/
 outputs/
 /invoice-results/
 /vit-runs/
+/registry-runs/
 .env
 .env.*
 !.env.example

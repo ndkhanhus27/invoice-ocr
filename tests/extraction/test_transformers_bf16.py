@@ -40,6 +40,17 @@ class OriginalBf16Tests(unittest.TestCase):
         self.assertNotIn("quantization_config", options)
         self.assertEqual(self.processor.image_processor.max_soft_tokens, 1120)
 
+    def test_qwen_fp16_works_without_bf16_and_caps_vision_pixels(self):
+        self.args.weights_format = 'fp16'
+        self.args.max_pixels = 802816
+        self.config.model_type = 'qwen2_5_vl'
+        self.model.dtype = 'fp16'
+        self.modules['torch'].cuda.is_bf16_supported = lambda: False
+        self.assertEqual(self.load(), (self.model, self.processor))
+        self.assertEqual(self.loader.from_pretrained.call_args.kwargs['dtype'], 'fp16')
+        options = self.modules['transformers'].AutoProcessor.from_pretrained.call_args.kwargs
+        self.assertEqual(options['max_pixels'], 802816)
+
     def test_quantized_checkpoint_is_rejected_for_original_mode(self):
         self.config.quantization_config = {"load_in_4bit": True}
         with self.assertRaisesRegex(ValueError, "original unquantized"):

@@ -105,16 +105,17 @@ def load_model(args):
     common = {"local_files_only": args.offline, "revision": args.revision}
     config = AutoConfig.from_pretrained(args.model, **common)
     quant = getattr(config, "quantization_config", None)
-    full_precision = getattr(args, "weights_format", "bnb4") == "bf16"
+    weights_format = getattr(args, "weights_format", "bnb4")
+    full_precision = weights_format in ("bf16", "fp16")
     if full_precision:
         if quant:
             raise ValueError("BF16 requires original unquantized weights, not a quantized checkpoint")
         if args.device == "auto":
             raise ValueError("BF16 requires explicit cuda:N; CPU/disk offload is not enabled")
         with torch.cuda.device(args.device):
-            if not torch.cuda.is_bf16_supported():
+            if weights_format == 'bf16' and not torch.cuda.is_bf16_supported():
                 raise RuntimeError("Selected GPU does not support BF16")
-        dtype = torch.bfloat16
+        dtype = torch.bfloat16 if weights_format == 'bf16' else torch.float16
     else:
         if not isinstance(quant, dict) or not quant.get("load_in_4bit") or quant.get("quant_method") != "bitsandbytes":
             raise ValueError("Use a pre-quantized BitsAndBytes 4-bit checkpoint")
@@ -126,7 +127,7 @@ def load_model(args):
         model_class = Gemma4ForConditionalGeneration
     else:
         model_class = MllamaForConditionalGeneration if config.model_type == "mllama" else AutoModelForImageTextToText
-    print(f"Loading {args.model}, format={'BF16 original' if full_precision else 'bnb4'}, device={args.device}; reading weight shards...", flush=True)
+    print(f"Loading {args.model}, format={weights_format}, device={args.device}; reading weight shards...", flush=True)
     model = model_class.from_pretrained(
         args.model, config=config, dtype=dtype,
         device_map="auto" if args.device == "auto" else {"": args.device},
@@ -142,12 +143,16 @@ def load_model(args):
                {str(parameter.device) for parameter in model.parameters()})
     if full_precision and (not devices or any(not (value.startswith('cuda') or value.isdigit()) for value in devices)):
         raise RuntimeError("BF16 model must stay on GPU; CPU/disk offload was detected")
-    if full_precision and model.dtype != torch.bfloat16:
-        raise RuntimeError("Expected BF16 model dtype")
-    processor = AutoProcessor.from_pretrained(args.model, **common)
+    if full_precision and model.dtype != dtype:
+        raise RuntimeError("Unexpected full precision model dtype")
+    processor_options = {}
+    if config.model_type in ('qwen2_5_vl', 'qwen2_vl'):
+        processor_options = {'min_pixels': 256 * 28 * 28,
+                             'max_pixels': getattr(args, 'max_pixels', 1024 * 28 * 28)}
+    processor = AutoProcessor.from_pretrained(args.model, **common, **processor_options)
     if config.model_type == "gemma4":
         processor.image_processor.max_soft_tokens = getattr(args, "vision_soft_tokens", 1120)
-    print("Model loaded, format=", "bf16" if full_precision else "bnb4", "placement=", device_map or sorted(devices), flush=True)
+    print("Model loaded, format=", weights_format, "placement=", device_map or sorted(devices), flush=True)
     return model, processor
 
 

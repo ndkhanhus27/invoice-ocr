@@ -1,0 +1,103 @@
+"""Registry demo tests: no torch, model downloads or GPU workloads."""
+import ast
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock
+
+from PIL import Image
+from invoice_ocr.templates.pipeline import process
+from invoice_ocr.templates.registry import load_reference
+from invoice_ocr.templates.roi import crop_regions
+from tests.fixtures import typed_invoice
+
+
+def response(value):
+    return {'done':True,'done_reason':'stop','message':{'content':json.dumps(value)}}
+
+
+class RegistryTests(unittest.TestCase):
+    def test_normalized_crop_and_multiple_regions(self):
+        with Image.new('RGB',(100,200)) as image:
+            regions=crop_regions(image,{'invoice_id':[{'bbox':[.1,.2,.3,.1]},{'bbox':[0,0,.2,.2]}]})
+            self.assertEqual([i.size for i in regions['invoice_id']],[(30,20),(20,40)])
+            for i in regions['invoice_id']: i.close()
+            with self.assertRaises(ValueError):
+                crop_regions(image,{'bad':[{'bbox':[.9,0,.2,.2]}]})
+
+    def test_missing_and_multi_page_registry(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(load_reference(Path(td),'expressway_v1',3)[1], 'multi_page_reference_not_registered')
+            self.assertEqual(load_reference(Path(td),'missing_v1',1)[1], 'template_not_registered')
+            with self.assertRaises(ValueError): load_reference(Path(td),'../bad',1)
+
+    def run_pipeline(self, values, *, rejected=False, failed_alignment=False):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td); template=root/'registry'/'sample_v1'; template.mkdir(parents=True)
+            image=Image.new('RGB',(100,100),'white'); image.save(template/'reference.jpg')
+            config={'schema_version':1,'method':'roi_ocr','bbox_format':'xywh_normalized',
+                    'template_id':'sample_v1','reference':{'reference_page_role':'single'},
+                    'fields':{'invoice_id':[{'bbox':[0,0,.3,.3]} for _ in values]}}
+            (template/'config.json').write_text(json.dumps(config))
+            backend=Mock(); backend.generate.side_effect=[response(typed_invoice())]+[response({'value':v}) for v in values]
+            ranking={'accepted':not rejected,'ranking':[{'template_id':'sample_v1'}]}
+            aligner=Mock(return_value=(None,{'reason':'low_support'}) if failed_alignment else (image.copy(),{'reason':None}))
+            try:
+                result,trace=process([image],ranking,root/'registry',backend,'prompt',root/'out',aligner=aligner)
+                return result,trace,backend.generate.call_count
+            finally: image.close()
+
+    def test_roi_updates_value(self):
+        result,trace,calls=self.run_pipeline(['NEW-ID'])
+        self.assertEqual(result['invoice_id'],'NEW-ID'); self.assertEqual(calls,2)
+        self.assertEqual(trace['fields']['invoice_id']['source'],'roi')
+
+    def test_conflicting_regions_keep_full_page_and_flag(self):
+        result,trace,calls=self.run_pipeline(['A','B'])
+        self.assertIsNone(result['invoice_id']); self.assertTrue(trace['review_required'])
+        self.assertTrue(trace['fields']['invoice_id']['conflict'])
+        self.assertEqual(calls,3)
+
+    def test_invalid_roi_value_keeps_full_page(self):
+        result,trace,_=self.run_pipeline([123])
+        self.assertIsNone(result['invoice_id']); self.assertTrue(trace['review_required'])
+
+    def test_rejection_and_failed_alignment_use_full_page(self):
+        for options,reason in [({'rejected':True},'retrieval_rejected'),({'failed_alignment':True},'alignment_rejected')]:
+            _,trace,calls=self.run_pipeline(['A'],**options)
+            self.assertEqual(trace['fallback_reason'],reason); self.assertEqual(calls,1)
+
+    def test_notebook_has_clean_syntax_and_no_saved_outputs(self):
+        notebook=Path(__file__).resolve().parents[2]/'notebooks/registry_demo.ipynb'
+        for cell in json.loads(notebook.read_text(encoding='utf-8'))['cells']:
+            if cell['cell_type']=='code':
+                ast.parse(''.join(cell['source']))
+                self.assertEqual(cell['outputs'],[])
+
+
+@unittest.skipUnless(importlib.util.find_spec('cv2'),'OpenCV optional, not installed locally')
+class AlignmentTests(unittest.TestCase):
+    def test_blank_page_rejected(self):
+        from invoice_ocr.templates.alignment import align_image
+        with Image.new('RGB',(300,400),'white') as image:
+            aligned,info=align_image(image,image)
+            self.assertIsNone(aligned)
+            self.assertEqual(info['reason'],'insufficient_features')
+
+    def test_translated_synthetic_page(self):
+        import cv2
+        import numpy as np
+        from invoice_ocr.templates.alignment import align_image
+        rng=np.random.default_rng(42)
+        reference=rng.integers(0,256,(600,400,3),dtype=np.uint8)
+        shifted=cv2.warpAffine(reference,np.float32([[1,0,8],[0,1,10]]),(400,600),borderValue=(255,255,255))
+        with Image.fromarray(reference) as ref, Image.fromarray(shifted) as query:
+            aligned,info=align_image(query,ref)
+            self.assertIsNotNone(aligned,info)
+            try:
+                self.assertGreater(info['inlier_ratio'],.8)
+                self.assertLess(np.abs(np.asarray(aligned)[30:-30,30:-30].astype(float)-reference[30:-30,30:-30]).mean(),10)
+            finally:
+                if aligned: aligned.close()
