@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from PIL import Image
-from invoice_ocr.templates.pipeline import process
+from invoice_ocr.templates.pipeline import process, supplement, empty_invoice
 from invoice_ocr.templates.registry import load_reference
 from invoice_ocr.templates.roi import crop_regions
 from tests.fixtures import typed_invoice
@@ -33,26 +33,85 @@ class RegistryTests(unittest.TestCase):
             self.assertEqual(load_reference(Path(td),'missing_v1',1)[1], 'template_not_registered')
             with self.assertRaises(ValueError): load_reference(Path(td),'../bad',1)
 
-    def run_pipeline(self, values, *, rejected=False, failed_alignment=False):
+    def run_pipeline(self, values, *, rejected=False, failed_alignment=False,
+                     field='invoice_id', full=None, retry=None):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td); template=root/'registry'/'sample_v1'; template.mkdir(parents=True)
             image=Image.new('RGB',(100,100),'white'); image.save(template/'reference.jpg')
             config={'schema_version':1,'method':'roi_ocr','bbox_format':'xywh_normalized',
                     'template_id':'sample_v1','reference':{'reference_page_role':'single'},
-                    'fields':{'invoice_id':[{'bbox':[0,0,.3,.3]} for _ in values]}}
+                    'fields':{field:[{'bbox':[0,0,.3,.3]} for _ in values]}}
             (template/'config.json').write_text(json.dumps(config))
-            backend=Mock(); backend.generate.side_effect=[response(typed_invoice())]+[response({'value':v}) for v in values]
+            backend=Mock()
+            roi_responses=[] if rejected or failed_alignment else [response({'value':v}) for v in values]
+            backend.generate.side_effect=roi_responses+[response(full if full is not None else typed_invoice())]+([response(retry)] if retry is not None else [])
             ranking={'accepted':not rejected,'ranking':[{'template_id':'sample_v1'}]}
             aligner=Mock(return_value=(None,{'reason':'low_support'}) if failed_alignment else (image.copy(),{'reason':None}))
             try:
                 result,trace=process([image],ranking,root/'registry',backend,'prompt',root/'out',aligner=aligner)
+                if roi_responses:
+                    self.assertIn('crop for invoice field',backend.generate.call_args_list[0].args[1])
+                self.assertIn('REGISTRY SUPPLEMENT MODE',backend.generate.call_args_list[len(roi_responses)].args[1])
                 return result,trace,backend.generate.call_count
             finally: image.close()
 
     def test_roi_updates_value(self):
-        result,trace,calls=self.run_pipeline(['NEW-ID'])
+        full=typed_invoice(); full['invoice_id']='DO-NOT-OVERWRITE'
+        result,trace,calls=self.run_pipeline(['NEW-ID'],full=full)
         self.assertEqual(result['invoice_id'],'NEW-ID'); self.assertEqual(calls,2)
         self.assertEqual(trace['fields']['invoice_id']['source'],'roi')
+        self.assertNotIn('invoice_id',trace['supplement_fields'])
+
+    def test_invalid_full_date_cannot_override_locked_roi(self):
+        full=typed_invoice(); full['date']='03/04/2025'
+        result,trace,calls=self.run_pipeline(['2025-04-03'],field='date',full=full)
+        self.assertEqual(result['date'],'2025-04-03')
+        self.assertEqual(calls,2)
+        self.assertFalse(trace['validation_issues'])
+
+    def test_bad_date_falls_back_then_repairs_only_invalid_fields(self):
+        full=typed_invoice(); full['date']='03/04/2025'
+        retry=typed_invoice(); retry['date']='2025-04-03'; retry['invoice_id']='IGNORE'
+        result,trace,calls=self.run_pipeline(['03/04/2025'],field='date',full=full,retry=retry)
+        self.assertEqual(result['date'],'2025-04-03')
+        self.assertIsNone(result['invoice_id'])
+        self.assertEqual(calls,3)
+        self.assertTrue(trace['validation_issues'])
+        self.assertEqual(trace['unresolved_fields'],[])
+
+    def test_persistent_bad_date_null_with_review_no_document_abort(self):
+        full=typed_invoice(); full['date']='2025-02-30'
+        result,trace,calls=self.run_pipeline(['bad'],field='date',full=full,retry=full)
+        self.assertIsNone(result['date'])
+        self.assertEqual(result['totals']['subtotal'],529)
+        self.assertEqual(trace['unresolved_fields'],['date'])
+        self.assertTrue(trace['review_required'])
+
+    def test_missing_roi_field_is_supplied_by_full_page(self):
+        full=typed_invoice(); full['purchase_order']='PO123'
+        result,trace,_=self.run_pipeline(['ID'],full=full)
+        self.assertEqual(result['purchase_order'],'PO123')
+        self.assertEqual(trace['fields']['purchase_order']['source'],'full_page')
+
+    def test_malformed_full_json_retries_without_losing_roi(self):
+        with tempfile.TemporaryDirectory() as td:
+            invoice=empty_invoice(); invoice['invoice_id']='LOCKED'
+            backend=Mock(); backend.generate.side_effect=[
+                {'done':True,'message':{'content':'not json'}}, response(typed_invoice())]
+            trace={'fields':{'invoice_id':{'source':'roi'}},'review_required':False}
+            result,trace=supplement(invoice,{'invoice_id'},[],backend,'prompt',Path(td),trace)
+            self.assertEqual(result['invoice_id'],'LOCKED')
+            self.assertEqual(backend.generate.call_count,2)
+            self.assertEqual(trace['unresolved_fields'],[])
+            self.assertEqual(trace['validation_issues'][0]['field'],'response')
+
+    def test_invalid_numeric_field_does_not_erase_other_fields(self):
+        full=typed_invoice(); full['totals']['subtotal']='529.00'
+        result,trace,_=self.run_pipeline(['ID'],full=full,retry=full)
+        self.assertIsNone(result['totals']['subtotal'])
+        self.assertEqual(result['invoice_id'],'ID')
+        self.assertEqual(result['totals']['total_payment'].as_tuple().exponent,-2)
+        self.assertEqual(trace['unresolved_fields'],['totals.subtotal'])
 
     def test_conflicting_regions_keep_full_page_and_flag(self):
         result,trace,calls=self.run_pipeline(['A','B'])

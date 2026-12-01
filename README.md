@@ -36,6 +36,9 @@ Chạy các cell theo thứ tự: tải code/data → ViT gallery train → retr
 Qwen2.5-VL-3B FP16 → JSON/HTML/ZIP. Model chỉ chạy trên cloud; không cài dependencies GPU local.
 Chọn hóa đơn bằng `DOCUMENT_ID` (mặc định valid ALTRUCK). Các nhóm chưa có reference đúng
 loại trang hoặc căn chỉnh thất bại dùng VLM toàn trang; trường thiếu ROI cũng đọc toàn trang.
+ROI được đọc trước và giá trị hợp lệ được khóa. VLM toàn trang chỉ bổ sung trường còn thiếu
+và items. Trường sai định dạng được thử lại một lần; vẫn lỗi thì null/[] và đánh dấu review,
+không tự đoán ngày hoặc đổi kiểu số. Raw output và lỗi từng trường nằm trong ZIP.
 Ngưỡng retrieval chưa hiệu chỉnh, kết quả là demo và cần review. Tải ZIP/log trước khi session hết.
 
 Baseline ViT: `notebooks/vit_baseline.ipynb` tự đọc secret/biến môi trường `GITHUB_TOKEN`
