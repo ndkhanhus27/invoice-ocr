@@ -8,11 +8,19 @@ Example: {"invoice_id":["000123"],"totals.total_payment":[135.45,135.45]}.
 Multiple regions are independent observations of the same field; do not concatenate them.
 For taxes each region value is itself an array of tax objects.
 
+FORMAT THE ANSWER YOURSELF BEFORE EMITTING JSON
+- Reading the printed text is not the final task: convert readable values to the required output types in this same response.
+- Named-month dates are unambiguous: "17 February 2031" or "February 17, 2031" must become "2031-02-17". Map the named month to its two-digit number and zero-pad month/day. Never return the original month-name text in date.
+- For all-numeric dates with ambiguous day/month order, or an unclear year, return null unless the document establishes the convention. Never invent a date to satisfy the format.
+- A printed amount such as $$2,468.70 becomes the JSON number 2468.70, not "2468.70" and not "$$2,468.70". Preserve the visible sign; do not calculate a different value.
+- IDs/POs remain strings even when all digits: printed 000741 becomes "000741", never 741.
+- These examples explain formatting only; never copy their values unless actually printed in the supplied crops.
+
 FIELD TYPES AND READING RULES
 - company_name: issuer name as string/null; not customer name.
 - bill_to, ship_to: name and full postal address as string/null with newline-separated lines. Exclude phone, fax, email, account number.
 - invoice_id, purchase_order: string/null. Preserve leading zeros and punctuation. A supplier Parts Order is not necessarily the customer Purchase Order.
-- date: YYYY-MM-DD string/null. Convert only an unambiguous printed date; never guess day/month order.
+- date: YYYY-MM-DD string/null. You must convert an unambiguous printed date to ISO before responding; never guess day/month order.
 - currency: explicit ISO 4217 uppercase three-letter code/null. A bare $$ does not establish currency in an isolated crop.
 - totals.subtotal, totals.total_payment: JSON number/null, NEVER a quoted string. Strip currency symbols/group separators; keep decimal precision.
 - A currency symbol such as $$ is NOT a minus sign. Return a negative value ONLY when the crop visibly prints a minus sign, accounting parentheses, or a clearly associated negative notation. Do not infer credit/refund from assumptions. If the sign is unclear return null. Never add a minus sign to an unsigned amount.

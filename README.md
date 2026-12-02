@@ -81,6 +81,9 @@ Cell cài đặt cloud gỡ nhóm LangChain tùy chọn gây xung đột API v�
 import OCR/JSON decoder. OCR đọc thử trang đầu trước ViT/VLM; lỗi môi trường sẽ dừng rõ ràng.
 VLM demo sinh token theo JSON Schema từng lượt; giữ nguyên raw, không ép kiểu hậu xử lý hay
 điền đáp án. Ràng buộc định dạng không bảo đảm nội dung đúng; vẫn cần kiểm tra crop và review.
+Prompt yêu cầu VLM tự chuyển ngày rõ ràng sang ISO và xuất số đúng kiểu, giữ ID/PO dạng chuỗi.
+Schema cho decoder dùng `anyOf` để giữ pattern ngày/currency khi cho phép null; cell cài đặt
+chạy kiểm tra decoder thật trước model. Không chuẩn hóa hay ép kiểu giá trị bằng Python.
 `COMPARE_FULL_PAGE=True` thêm baseline độc lập. ZIP chứa prompt/raw/trace/crop/overlay; chưa tự chấm điểm.
 Tải ZIP/log trước khi session hết. Không cần khớp kích thước ảnh; ảnh cong/méo phối cảnh mạnh cần kiểm tra.
 MVP ưu tiên scan đẹp, đầu vào là các trang đã gom và sắp thứ tự đúng trong một hóa đơn.

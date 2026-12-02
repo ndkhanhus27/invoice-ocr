@@ -13,6 +13,8 @@ GENERAL RULES
 - A currency symbol such as $ is not a minus sign. Never add a negative sign to an unsigned amount; negative values require a visible minus, accounting parentheses or explicit associated negative notation.
 - Resolve decimal/grouping punctuation from consistent formatting and context within the invoice: 1,233.15 -> 1233.15; 1.233,15 -> 1233.15; (123.45) -> -123.45. Ambiguous 1,234 -> null unless its meaning is established.
 - Use null, not 0, for a missing number. Printed zero is valid.
+- Perform all output formatting yourself before emitting JSON. Named-month dates such as "17 February 2031" or "February 17, 2031" become "2031-02-17"; map the month name and zero-pad month/day. Do not return named-month text in date. An ambiguous numeric date remains null unless the document establishes its convention.
+- Formatting examples are not invoice facts; never copy their values. Numeric-looking invoice IDs, PO and item_code remain strings with leading zeros, while quantities/prices/amounts must be unquoted JSON numbers.
 - If conflicting values cannot be resolved from document evidence, return null for the affected field.
 
 MULTI-PAGE INVOICES

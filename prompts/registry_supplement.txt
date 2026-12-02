@@ -10,6 +10,9 @@ $invoice_rules
 OUTPUT FOR THIS SUPPLEMENT CALL
 Return exactly ONE JSON object whose keys are precisely the requested field names above.
 Use literal dotted keys for totals, for example "totals.taxes". No enclosing totals object.
+- Perform formatting yourself in this response. "17 February 2031" / "February 17, 2031" -> "2031-02-17"; map the named month and zero-pad day/month. Do not copy a readable named-month date unchanged. A missing/ambiguous date stays null; never fabricate one just to satisfy the schema.
+- A printed amount such as $$2,468.70 -> JSON number 2468.70, not a quoted string. Quantity and unit_price also use JSON numbers. Numeric-looking invoice IDs, PO and item_code stay strings, preserving leading zeros.
+- Formatting examples are not invoice facts; use only the values actually visible in the supplied document.
 - Text/ID/address: string or null. Date: YYYY-MM-DD or null. Currency: uppercase three-letter code or null.
 - totals.subtotal and totals.total_payment: JSON number or null, never quoted strings.
 - items: array of objects, each with exactly item_code (string/null), description (string/null), quantity (number/null), unit_price (number/null), line_total (number/null).

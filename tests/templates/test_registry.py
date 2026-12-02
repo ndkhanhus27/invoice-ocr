@@ -89,6 +89,18 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(trace['fields']['date']['source'],'supplement')
         self.assertEqual(calls,2)
 
+    def test_model_formatted_iso_date_is_locked_without_supplement_request(self):
+        result,trace,_=self.run_pipeline(['2031-02-17'],field='date')
+        self.assertEqual(result['date'],'2031-02-17')
+        self.assertEqual(trace['fields']['date']['source'],'roi')
+        self.assertNotIn('date',trace['supplement_fields'])
+
+    def test_named_month_output_is_not_converted_by_python(self):
+        full={key:get_field(typed_invoice(),key) for key in FIELDS};full['date']='17 February 2031'
+        result,trace,_=self.run_pipeline(['17 February 2031'],field='date',full=full)
+        self.assertIsNone(result['date'])
+        self.assertEqual(trace['unresolved_fields'],['date'])
+
     def test_persistent_bad_date_null_without_retry_or_abort(self):
         full={key:get_field(typed_invoice(),key) for key in FIELDS}; full['date']='2025-02-30'
         result,trace,calls=self.run_pipeline(['bad'],field='date',full=full)

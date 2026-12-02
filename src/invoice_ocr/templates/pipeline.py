@@ -53,8 +53,23 @@ def render_prompt(folder, name, **values):
     return Template((folder/name).read_text(encoding='utf-8')).substitute(values)
 
 
+def decoder_schema(value):
+    """LMFE 0.11.3 drops sibling constraints for type lists; use explicit branches.
+
+    Keep the shared API schema/validator unchanged. Each non-null branch retains
+    pattern/minimum/etc. No model values are transformed here.
+    """
+    if isinstance(value,list): return [decoder_schema(item) for item in value]
+    if not isinstance(value,dict): return value
+    converted={key:decoder_schema(item) for key,item in value.items()}
+    if isinstance(converted.get('type'),list):
+        kinds=converted.pop('type')
+        return {'anyOf':[{'type':kind,**converted} if kind!='null' else {'type':'null'} for kind in kinds]}
+    return converted
+
+
 def stage_schema(fields=None, counts=None):
-    full=invoice_json_schema()
+    full=decoder_schema(invoice_json_schema())
     if fields is None: return full
     properties={}
     for field in fields:

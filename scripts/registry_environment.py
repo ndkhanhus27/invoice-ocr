@@ -23,6 +23,36 @@ def check_imports():
             'the notebook installation cell. Original error: '+repr(error)) from error
     packages=('paddleocr','paddlex','paddlepaddle','lm-format-enforcer','transformers')
     print('OCR/JSON imports OK: '+json.dumps({n:importlib.metadata.version(n) for n in packages}),flush=True)
+    check_decoder()
+
+
+def check_decoder():
+    """Exercise the real character parser before loading any model on cloud."""
+    from lmformatenforcer import JsonSchemaParser
+    from invoice_ocr.templates.pipeline import stage_schema
+    cases=[
+        (stage_schema(['date']),'{"date":"2031-02-17"}',True),
+        (stage_schema(['date']),'{"date":null}',True),
+        (stage_schema(['date']),'{"date":"17 February 2031"}',False),
+        (stage_schema(['date'],{'date':1}),'{"date":["2031-02-17"]}',True),
+        (stage_schema(['date'],{'date':1}),'{"date":["17 February 2031"]}',False),
+        (stage_schema(['currency']),'{"currency":"cad"}',False),
+        (stage_schema(['totals.subtotal']),'{"totals.subtotal":17.20}',True),
+        (stage_schema(['totals.subtotal']),'{"totals.subtotal":"17.20"}',False),
+    ]
+    for schema,text,expected in cases:
+        parser=JsonSchemaParser(schema)
+        accepted=True
+        for char in text:
+            if char not in parser.get_allowed_characters():
+                accepted=False
+                break
+            parser=parser.add_character(char)
+        accepted=accepted and parser.can_end()
+        if accepted!=expected:
+            raise RuntimeError('JSON decoder regression check failed for '+text+
+                               '; inference stopped before loading models')
+    print('JSON decoder checks OK: ISO dates, nullable fields, currency and numeric types',flush=True)
 
 
 def main():
