@@ -43,6 +43,10 @@ def show_step(folder,step):
                 opened=' open' if suffix=='raw' else ''
                 display(HTML('<details'+opened+'><summary>'+html.escape(stage+' '+suffix)+
                     '</summary><pre>'+html.escape(path.read_text(encoding='utf-8'))+'</pre></details>'))
+        schema_path=folder/f'{stage}_schema.json'
+        if schema_path.is_file():
+            display(HTML('<details><summary>JSON Schema used during token generation</summary><pre>'+
+                html.escape(schema_path.read_text(encoding='utf-8'))+'</pre></details>'))
     if step=='input':
         data=show_json('input_manifest.json') or {}
         if data.get('self_reference_smoke_test'):

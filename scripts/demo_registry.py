@@ -139,6 +139,16 @@ def main():
         write_json(result_folder/'input_manifest.json',{'document_id':args.document,
             'self_reference_smoke_test':args.reference_smoke_test,'pages':input_manifest})
         report_step('input')
+        # Import/engine failures must not silently turn a registry demo into a
+        # full-page-only run. Read one actual page before spending time on ViT/VLM.
+        ocr=PaddleWords(args.ocr_cache or output.parent/'ocr-cache',recognizer=args.ocr_recognizer)
+        print('OCR preflight: initializing and reading the real first page',flush=True)
+        try:
+            words=ocr.read(pages[0])
+        except Exception as error:
+            raise RuntimeError('OCR preflight failed; registry extraction was NOT run. '
+                'Restart cloud session and rerun dependency installation. '+repr(error)) from error
+        write_json(result_folder/'ocr_preflight.json',{'words':len(words),'engine':ocr.provenance})
         print('ViT: building gallery and retrieving first page',flush=True)
         ranking=retrieve(output/'dataset',gallery,output/'dataset'/query['first_page'],
                          revision=vit_sha,threshold=args.threshold,margin=args.margin,allow_reference=args.reference_smoke_test)
@@ -147,10 +157,9 @@ def main():
         report_step('retrieval')
         backend=TransformersBackend(SimpleNamespace(model=args.model,revision=model_sha,offline=False,
             device='cuda:0',weights_format='fp16',max_input_tokens=14000,
-            max_new_tokens=args.max_new_tokens,max_pixels=1024*28*28))
+            max_new_tokens=args.max_new_tokens,max_pixels=1024*28*28,structured_output=True))
         backend.check_model()
         prompt=(Path(__file__).resolve().parents[1]/'prompts/invoice.txt').read_text(encoding='utf-8')
-        ocr=PaddleWords(args.ocr_cache or output.parent/'ocr-cache',recognizer=args.ocr_recognizer)
         invoice,trace=process(pages,ranking,registry,backend,prompt,result_folder,ocr=ocr,max_roi_images=args.max_roi_images,on_step=report_step)
         if args.compare_full_page:
             print('Comparison: independent full-page VLM (no registry values in prompt)',flush=True)

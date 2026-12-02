@@ -135,6 +135,21 @@ class RegistryTests(unittest.TestCase):
                 self.assertTrue(trace['review_required'])
                 self.assertEqual((out/'registry_raw.txt').read_text(),reply['message']['content'])
 
+    def test_structured_backend_receives_schema_and_raw_output_is_preserved(self):
+        from invoice_ocr.templates.pipeline import stage_schema
+        with tempfile.TemporaryDirectory() as td:
+            output=Path(td);backend=Mock();backend.structured_output=True
+            raw='{"date":"2025-03-28"}'
+            backend.generate_json.return_value={'done':True,'message':{'content':raw}}
+            trace={'calls':[],'validation_issues':[],'review_required':False}
+            schema=stage_schema(['date'])
+            result=call_vlm(backend,[],'prompt',output,'supplement',trace,schema=schema)
+            self.assertEqual(result,{'date':'2025-03-28'})
+            backend.generate_json.assert_called_once_with([],'prompt',schema)
+            backend.generate.assert_not_called()
+            self.assertEqual(json.loads((output/'supplement_schema.json').read_text()),schema)
+            self.assertEqual((output/'supplement_raw.txt').read_text(),raw)
+
     def test_rejection_and_failed_alignment_use_full_page(self):
         for options,reason in [({'rejected':True},'retrieval_rejected'),({'failed_alignment':True},'alignment_rejected')]:
             _,trace,calls=self.run_pipeline(['A'],**options)

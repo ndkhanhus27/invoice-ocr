@@ -6,7 +6,7 @@ from string import Template
 from PIL import Image, ImageOps
 
 from invoice_ocr.config import ROOT
-from invoice_ocr.contracts.invoice import TEXT_KEYS, validate_invoice
+from invoice_ocr.contracts.invoice import TEXT_KEYS, validate_invoice, invoice_json_schema
 from invoice_ocr.storage.files import loads_exact, dumps_exact, write_json
 from .alignment import align_image
 from .registry import load_reference
@@ -53,13 +53,31 @@ def render_prompt(folder, name, **values):
     return Template((folder/name).read_text(encoding='utf-8')).substitute(values)
 
 
-def call_vlm(backend, images, prompt, output, name, trace):
+def stage_schema(fields=None, counts=None):
+    full=invoice_json_schema()
+    if fields is None: return full
+    properties={}
+    for field in fields:
+        spec=(full['properties']['totals']['properties'][field.split('.')[1]]
+              if field.startswith('totals.') else full['properties'][field])
+        properties[field]=({'type':'array','items':spec,'minItems':counts[field],'maxItems':counts[field]}
+                           if counts is not None else spec)
+    return {'type':'object','properties':properties,'required':list(properties),'additionalProperties':False}
+
+
+def call_vlm(backend, images, prompt, output, name, trace, *, schema=None):
     """One inference only. Preserve raw output even when JSON or generation is incomplete."""
     (output/(name+'_prompt.txt')).write_text(prompt, encoding='utf-8')
     trace['calls'].append({'stage': name, 'images': len(images),
+                           'structured_output':getattr(backend,'structured_output',False) is True,
                            'prompt_sha256': hashlib.sha256(prompt.encode()).hexdigest()})
     write_json(output/'pipeline_trace.json', trace)
-    response = backend.generate(images, prompt)
+    if getattr(backend,'structured_output',False) is True:
+        if schema is None: raise ValueError('Structured output requires an explicit stage schema')
+        write_json(output/(name+'_schema.json'),schema)
+        response = backend.generate_json(images,prompt,schema)
+    else:
+        response = backend.generate(images, prompt)
     raw = response.get('message', {}).get('content', '')
     (output/(name+'_raw.txt')).write_text(raw, encoding='utf-8')
     if not response.get('done') or response.get('done_reason') == 'length':
@@ -92,7 +110,8 @@ def supplement(invoice, locked, pages, backend, prompt, output, trace, *, prompt
             invoice_rules=prompt.split('OUTPUT SCHEMA')[0])
         stage = 'supplement'
     print(f'VLM: {stage} ({len(pending)} unresolved fields, no retry)', flush=True)
-    obj = call_vlm(backend, pages, request, output, stage, trace)
+    obj = call_vlm(backend, pages, request, output, stage, trace,
+                   schema=stage_schema(None if fallback else pending))
     unresolved = []
     if obj is not None:
         expected = set(pending) if not fallback else {*TEXT_KEYS, 'items', 'totals'}
@@ -226,7 +245,8 @@ def process(pages, ranking, registry_root, backend, prompt, output, *, aligner=N
         request = render_prompt(prompt_dir, 'registry_extract.txt',
             crop_manifest=dumps_exact(manifest), requested_fields=dumps_exact(list(crops)))
         print(f'VLM: registry crops ({len(images)} images in ONE call)', flush=True)
-        obj = call_vlm(backend, images, request, output, 'registry', trace)
+        obj = call_vlm(backend, images, request, output, 'registry', trace,
+                       schema=stage_schema(list(crops),{field:len(regions) for field,regions in crops.items()}))
         if obj is not None and set(obj)-set(crops):
             trace['validation_issues'].append({'stage':'registry','field':'response','error':'Unrequested ROI keys ignored'})
             trace['review_required'] = True

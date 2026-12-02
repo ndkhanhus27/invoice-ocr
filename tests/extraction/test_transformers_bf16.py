@@ -125,3 +125,23 @@ class Gemma4GenerationTests(unittest.TestCase):
         with patch.dict("sys.modules", {"torch": torch}), self.assertRaisesRegex(ValueError, "no pages were dropped"):
             client.generate(["page1"], "extract")
         model.generate.assert_not_called()
+
+    def test_qwen_json_generation_filters_tokens_without_editing_raw_reply(self):
+        client,processor,model,torch=self.fake()
+        model.config.model_type='qwen2_5_vl'
+        processor.tokenizer=object()
+        parser=Mock(return_value='parser')
+        config=Mock(return_value='config')
+        prefix=Mock(return_value='prefix-function')
+        schema={'type':'object','properties':{'items':{'type':'array'}}}
+        modules={'torch':torch,
+            'lmformatenforcer':SimpleNamespace(JsonSchemaParser=parser),
+            'lmformatenforcer.characterlevelparser':SimpleNamespace(CharacterLevelParserConfig=config),
+            'lmformatenforcer.integrations.transformers':SimpleNamespace(build_transformers_prefix_allowed_tokens_fn=prefix)}
+        with patch.dict('sys.modules',modules):
+            reply=client.generate_json(['real-image'],'prompt',schema)
+        parser.assert_called_once_with(schema,config='config')
+        config.assert_called_once_with(max_json_array_length=4096)
+        prefix.assert_called_once_with(processor.tokenizer,'parser')
+        self.assertEqual(model.generate.call_args.kwargs['prefix_allowed_tokens_fn'],'prefix-function')
+        self.assertEqual(reply['message']['content'],'{"items":[]}')

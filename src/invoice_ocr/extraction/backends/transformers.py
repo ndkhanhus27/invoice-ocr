@@ -162,13 +162,17 @@ class TransformersBackend:
         self.args = args
         self.model_loader = model_loader
         self.loaded = None
+        self.structured_output = getattr(args,'structured_output',False) is True
 
     def check_model(self):
         if self.loaded is None:
             self.loaded = self.model_loader(self.args)
         return {'digest': self.args.revision}
 
-    def generate(self, frames, prompt):
+    def generate_json(self, frames, prompt, schema):
+        return self.generate(frames,prompt,schema=schema)
+
+    def generate(self, frames, prompt, *, schema=None):
         import torch
         model, processor = self.loaded
         content = []
@@ -189,8 +193,16 @@ class TransformersBackend:
                 inputs = inputs.to(dtype=model.dtype)
             torch.cuda.synchronize()
             started = time.perf_counter()
+            generation_options = {}
+            if schema is not None:
+                from lmformatenforcer import JsonSchemaParser
+                from lmformatenforcer.characterlevelparser import CharacterLevelParserConfig
+                from lmformatenforcer.integrations.transformers import build_transformers_prefix_allowed_tokens_fn
+                generation_options['prefix_allowed_tokens_fn'] = build_transformers_prefix_allowed_tokens_fn(
+                    processor.tokenizer,JsonSchemaParser(schema,config=CharacterLevelParserConfig(
+                        max_json_array_length=self.args.max_new_tokens)))
             with torch.inference_mode():
-                output = model.generate(**inputs, max_new_tokens=self.args.max_new_tokens, do_sample=False)
+                output = model.generate(**inputs, max_new_tokens=self.args.max_new_tokens, do_sample=False,**generation_options)
             torch.cuda.synchronize()
             inference_seconds = round(time.perf_counter() - started, 3)
             ids = output[0, inputs['input_ids'].shape[1]:]

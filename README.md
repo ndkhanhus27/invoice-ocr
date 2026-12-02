@@ -77,6 +77,10 @@ không phải benchmark; đổi flag thành False để chạy valid độc lậ
 Cell chạy model hiển thị ngay từng bước: ảnh → ViT → bbox registry → chữ OCR → crop →
 raw VLM theo trường → bổ sung toàn trang → JSON và nguồn từng trường. Các cell Review chỉ
 đọc lại artifacts, không chạy lại model; prompt/raw và kết quả từng bước đều nằm trong ZIP.
+Cell cài đặt cloud gỡ nhóm LangChain tùy chọn gây xung đột API với PaddleX 3.3, kiểm tra
+import OCR/JSON decoder. OCR đọc thử trang đầu trước ViT/VLM; lỗi môi trường sẽ dừng rõ ràng.
+VLM demo sinh token theo JSON Schema từng lượt; giữ nguyên raw, không ép kiểu hậu xử lý hay
+điền đáp án. Ràng buộc định dạng không bảo đảm nội dung đúng; vẫn cần kiểm tra crop và review.
 `COMPARE_FULL_PAGE=True` thêm baseline độc lập. ZIP chứa prompt/raw/trace/crop/overlay; chưa tự chấm điểm.
 Tải ZIP/log trước khi session hết. Không cần khớp kích thước ảnh; ảnh cong/méo phối cảnh mạnh cần kiểm tra.
 MVP ưu tiên scan đẹp, đầu vào là các trang đã gom và sắp thứ tự đúng trong một hóa đơn.
