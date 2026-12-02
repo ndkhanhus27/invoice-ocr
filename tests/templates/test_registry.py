@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from PIL import Image
-from invoice_ocr.templates.pipeline import process, supplement, empty_invoice
+from invoice_ocr.templates.pipeline import process, get_field, FIELDS, call_vlm
 from invoice_ocr.templates.registry import load_reference
 from invoice_ocr.templates.roi import crop_regions
 from tests.fixtures import typed_invoice
@@ -34,7 +34,7 @@ class RegistryTests(unittest.TestCase):
             with self.assertRaises(ValueError): load_reference(Path(td),'../bad',1)
 
     def run_pipeline(self, values, *, rejected=False, failed_alignment=False,
-                     field='invoice_id', full=None, retry=None):
+                     field='invoice_id', full=None, roi_object=None):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td); template=root/'registry'/'sample_v1'; template.mkdir(parents=True)
             image=Image.new('RGB',(100,100),'white'); image.save(template/'reference.jpg')
@@ -43,90 +43,104 @@ class RegistryTests(unittest.TestCase):
                     'fields':{field:[{'bbox':[0,0,.3,.3]} for _ in values]}}
             (template/'config.json').write_text(json.dumps(config))
             backend=Mock()
-            roi_responses=[] if rejected or failed_alignment else [response({'value':v}) for v in values]
-            backend.generate.side_effect=roi_responses+[response(full if full is not None else typed_invoice())]+([response(retry)] if retry is not None else [])
+            fallback=rejected or failed_alignment
+            roi=[] if fallback else [response(roi_object if roi_object is not None else {field:values})]
+            default=typed_invoice()
+            # Provide every possible field: unrequested values must be ignored.
+            flat={key:get_field(default,key) for key in FIELDS}
+            backend.generate.side_effect=roi+[response(full if full is not None else (default if fallback else flat))]
             ranking={'accepted':not rejected,'ranking':[{'template_id':'sample_v1'}]}
             aligner=Mock(return_value=(None,{'reason':'low_support'}) if failed_alignment else (image.copy(),{'reason':None}))
             try:
                 result,trace=process([image],ranking,root/'registry',backend,'prompt',root/'out',aligner=aligner)
-                if roi_responses:
-                    self.assertIn('crop for invoice field',backend.generate.call_args_list[0].args[1])
-                self.assertIn('REGISTRY SUPPLEMENT MODE',backend.generate.call_args_list[len(roi_responses)].args[1])
+                if roi:
+                    self.assertIn('ordered manifest',backend.generate.call_args_list[0].args[1])
+                    self.assertEqual(len(backend.generate.call_args_list[0].args[0]),len(values))
+                    self.assertIn('unresolved fields',backend.generate.call_args_list[1].args[1])
+                self.assertEqual(backend.generate.call_count,1 if fallback else 2)
                 return result,trace,backend.generate.call_count
             finally: image.close()
 
-    def test_roi_updates_value(self):
-        full=typed_invoice(); full['invoice_id']='DO-NOT-OVERWRITE'
-        result,trace,calls=self.run_pipeline(['NEW-ID'],full=full)
-        self.assertEqual(result['invoice_id'],'NEW-ID'); self.assertEqual(calls,2)
+    def test_grouped_roi_values_are_locked_and_not_overwritten(self):
+        result,trace,calls=self.run_pipeline(['NEW-ID'])
+        self.assertEqual(result['invoice_id'],'NEW-ID')
         self.assertEqual(trace['fields']['invoice_id']['source'],'roi')
         self.assertNotIn('invoice_id',trace['supplement_fields'])
-
-    def test_invalid_full_date_cannot_override_locked_roi(self):
-        full=typed_invoice(); full['date']='03/04/2025'
-        result,trace,calls=self.run_pipeline(['2025-04-03'],field='date',full=full)
-        self.assertEqual(result['date'],'2025-04-03')
         self.assertEqual(calls,2)
-        self.assertFalse(trace['validation_issues'])
 
-    def test_bad_date_falls_back_then_repairs_only_invalid_fields(self):
-        full=typed_invoice(); full['date']='03/04/2025'
-        retry=typed_invoice(); retry['date']='2025-04-03'; retry['invoice_id']='IGNORE'
-        result,trace,calls=self.run_pipeline(['03/04/2025'],field='date',full=full,retry=retry)
-        self.assertEqual(result['date'],'2025-04-03')
-        self.assertIsNone(result['invoice_id'])
-        self.assertEqual(calls,3)
-        self.assertTrue(trace['validation_issues'])
-        self.assertEqual(trace['unresolved_fields'],[])
+    def test_multiple_regions_use_one_roi_call(self):
+        result,trace,calls=self.run_pipeline(['SAME','SAME'])
+        self.assertEqual(result['invoice_id'],'SAME')
+        self.assertEqual(calls,2)
+        self.assertEqual(trace['calls'][0]['images'],2)
 
-    def test_persistent_bad_date_null_with_review_no_document_abort(self):
-        full=typed_invoice(); full['date']='2025-02-30'
-        result,trace,calls=self.run_pipeline(['bad'],field='date',full=full,retry=full)
+    def test_conflicting_regions_fall_back_to_supplement(self):
+        full={key:get_field(typed_invoice(),key) for key in FIELDS}; full['invoice_id']='FULL'
+        result,trace,calls=self.run_pipeline(['A','B'],full=full)
+        self.assertEqual(result['invoice_id'],'FULL')
+        self.assertTrue(trace['fields']['invoice_id']['conflict'])
+        self.assertIn('invoice_id',trace['supplement_fields'])
+        self.assertEqual(calls,2)
+
+    def test_invalid_roi_date_is_supplied_by_full_page(self):
+        full={key:get_field(typed_invoice(),key) for key in FIELDS}; full['date']='2025-02-18'
+        result,trace,calls=self.run_pipeline(['18/02/25'],field='date',full=full)
+        self.assertEqual(result['date'],'2025-02-18')
+        self.assertEqual(trace['fields']['date']['source'],'supplement')
+        self.assertEqual(calls,2)
+
+    def test_persistent_bad_date_null_without_retry_or_abort(self):
+        full={key:get_field(typed_invoice(),key) for key in FIELDS}; full['date']='2025-02-30'
+        result,trace,calls=self.run_pipeline(['bad'],field='date',full=full)
         self.assertIsNone(result['date'])
         self.assertEqual(result['totals']['subtotal'],529)
         self.assertEqual(trace['unresolved_fields'],['date'])
-        self.assertTrue(trace['review_required'])
+        self.assertEqual(calls,2)
 
-    def test_missing_roi_field_is_supplied_by_full_page(self):
-        full=typed_invoice(); full['purchase_order']='PO123'
-        result,trace,_=self.run_pipeline(['ID'],full=full)
-        self.assertEqual(result['purchase_order'],'PO123')
-        self.assertEqual(trace['fields']['purchase_order']['source'],'full_page')
-
-    def test_malformed_full_json_retries_without_losing_roi(self):
-        with tempfile.TemporaryDirectory() as td:
-            invoice=empty_invoice(); invoice['invoice_id']='LOCKED'
-            backend=Mock(); backend.generate.side_effect=[
-                {'done':True,'message':{'content':'not json'}}, response(typed_invoice())]
-            trace={'fields':{'invoice_id':{'source':'roi'}},'review_required':False}
-            result,trace=supplement(invoice,{'invoice_id'},[],backend,'prompt',Path(td),trace)
-            self.assertEqual(result['invoice_id'],'LOCKED')
-            self.assertEqual(backend.generate.call_count,2)
-            self.assertEqual(trace['unresolved_fields'],[])
-            self.assertEqual(trace['validation_issues'][0]['field'],'response')
-
-    def test_invalid_numeric_field_does_not_erase_other_fields(self):
-        full=typed_invoice(); full['totals']['subtotal']='529.00'
-        result,trace,_=self.run_pipeline(['ID'],full=full,retry=full)
+    def test_invalid_numeric_string_not_silently_coerced(self):
+        full={key:get_field(typed_invoice(),key) for key in FIELDS}; full['totals.subtotal']='529.00'
+        result,trace,calls=self.run_pipeline(['ID'],full=full)
         self.assertIsNone(result['totals']['subtotal'])
         self.assertEqual(result['invoice_id'],'ID')
-        self.assertEqual(result['totals']['total_payment'].as_tuple().exponent,-2)
         self.assertEqual(trace['unresolved_fields'],['totals.subtotal'])
+        self.assertEqual(calls,2)
 
-    def test_conflicting_regions_keep_full_page_and_flag(self):
-        result,trace,calls=self.run_pipeline(['A','B'])
-        self.assertIsNone(result['invoice_id']); self.assertTrue(trace['review_required'])
-        self.assertTrue(trace['fields']['invoice_id']['conflict'])
-        self.assertEqual(calls,3)
+    def test_missing_roi_field_is_supplied_by_full_page(self):
+        full={key:get_field(typed_invoice(),key) for key in FIELDS}; full['purchase_order']='PO123'
+        result,trace,_=self.run_pipeline(['ID'],full=full)
+        self.assertEqual(result['purchase_order'],'PO123')
+        self.assertEqual(trace['fields']['purchase_order']['source'],'supplement')
 
-    def test_invalid_roi_value_keeps_full_page(self):
-        result,trace,_=self.run_pipeline([123])
-        self.assertIsNone(result['invoice_id']); self.assertTrue(trace['review_required'])
+    def test_bad_roi_shape_falls_back_without_crash(self):
+        result,trace,calls=self.run_pipeline(['A'],roi_object={'invoice_id':'NOT-AN-ARRAY'})
+        self.assertIsNone(result['invoice_id'])
+        self.assertIn('invoice_id',trace['supplement_fields'])
+        self.assertTrue(trace['review_required'])
+
+    def test_missing_supplement_field_does_not_erase_roi(self):
+        result,trace,_=self.run_pipeline(['ID'],full={})
+        self.assertEqual(result['invoice_id'],'ID')
+        self.assertIn('items',trace['unresolved_fields'])
+        self.assertTrue(trace['review_required'])
+
+    def test_incomplete_and_malformed_output_saved_without_automatic_retry(self):
+        with tempfile.TemporaryDirectory() as td:
+            out=Path(td)
+            for reply in ({'done':True,'message':{'content':'not-json'}},
+                          {'done':True,'done_reason':'length','message':{'content':'{"partial":'}}):
+                backend=Mock(); backend.generate.return_value=reply
+                trace={'calls':[],'validation_issues':[],'review_required':False}
+                self.assertIsNone(call_vlm(backend,[], 'prompt',out,'registry',trace))
+                backend.generate.assert_called_once()
+                self.assertTrue(trace['review_required'])
+                self.assertEqual((out/'registry_raw.txt').read_text(),reply['message']['content'])
 
     def test_rejection_and_failed_alignment_use_full_page(self):
         for options,reason in [({'rejected':True},'retrieval_rejected'),({'failed_alignment':True},'alignment_rejected')]:
             _,trace,calls=self.run_pipeline(['A'],**options)
-            self.assertEqual(trace['fallback_reason'],reason); self.assertEqual(calls,1)
+            self.assertEqual(trace['fallback_reason'],reason)
+            self.assertEqual(calls,1)
+            self.assertEqual(trace['calls'][0]['stage'],'full_page')
 
     def test_notebook_has_clean_syntax_and_no_saved_outputs(self):
         notebook=Path(__file__).resolve().parents[2]/'notebooks/registry_demo.ipynb'

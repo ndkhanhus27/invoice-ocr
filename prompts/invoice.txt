@@ -10,6 +10,7 @@ GENERAL RULES
 - All schema keys are mandatory. No readable item/tax entries -> []. Never output empty placeholder rows.
 - Text and identifiers are string/null. Preserve leading zeros, separators, spelling, and language. Do not translate or correct identifiers.
 - Numeric fields are JSON number/null, never quoted strings. Remove currency symbols and grouping separators; use a decimal point. Preserve the printed value and sign without rounding or truncation. No NaN/Infinity.
+- A currency symbol such as $ is not a minus sign. Never add a negative sign to an unsigned amount; negative values require a visible minus, accounting parentheses or explicit associated negative notation.
 - Resolve decimal/grouping punctuation from consistent formatting and context within the invoice: 1,233.15 -> 1233.15; 1.233,15 -> 1233.15; (123.45) -> -123.45. Ambiguous 1,234 -> null unless its meaning is established.
 - Use null, not 0, for a missing number. Printed zero is valid.
 - If conflicting values cannot be resolved from document evidence, return null for the affected field.

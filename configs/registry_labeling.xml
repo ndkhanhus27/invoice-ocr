@@ -1,0 +1,30 @@
+<View>
+  <Header value="Page role is automatic from the filename: single / first / middle / last."/>
+  <Header value="$image"/>
+  <Header value="Required: draw each printed VALUE. Optional: draw a nearby anchor or a larger context containing the value and fixed labels. Do not annotate absent fields or line items."/>
+  <Image name="image" value="$image" zoomControl="true"/>
+  <RectangleLabels name="field" toName="image">
+    <Label value="company_name"/>
+    <Label value="bill_to"/>
+    <Label value="ship_to"/>
+    <Label value="invoice_id"/>
+    <Label value="date"/>
+    <Label value="purchase_order"/>
+    <Label value="currency"/>
+    <Label value="totals.subtotal"/>
+    <Label value="totals.taxes"/>
+    <Label value="totals.total_payment"/>
+  </RectangleLabels>
+  <Header value="Selected region: value = printed value; anchor = nearby fixed label. Old boxes without this choice remain values."/>
+  <Choices name="region_kind" toName="image" perRegion="true" choice="single">
+    <Choice value="value" selected="true"/>
+    <Choice value="anchor"/>
+    <Choice value="context"/>
+  </Choices>
+  <TextArea name="anchor_text" toName="image" perRegion="true" editable="true" rows="1" maxSubmissions="1" placeholder="Optional anchor text. OCR can read it automatically; leave empty for value/context."/>
+  <Header value="If the same field has multiple value boxes: draw a relation FROM each anchor TO its matching value, labelled anchor_for."/>
+  <Relations>
+    <Relation value="anchor_for"/>
+    <Relation value="context_for"/>
+  </Relations>
+</View>

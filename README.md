@@ -23,23 +23,63 @@ Một split chung cho ViT, registry và extraction: `template split --seed 42` x
 thêm `--apply` để chuyển ảnh/PDF, nhãn, cache và staging HF. Chạy qua `python -m invoice_ocr`.
 Chia theo template và chống trùng nội dung: tối thiểu 2 train + 1 valid + 1 test;
 nhóm dưới 4 hóa đơn độc lập vào reference, không tính benchmark chính.
-Reference registry chỉ chọn từ train cho các nhóm benchmark. Valid dùng điều chỉnh;
-test chỉ chấm cuối. `template review` tạo lại HTML. Nếu chuyển bị ngắt, chạy lại
+Reference registry chỉ chọn từ train cho các nhóm benchmark. Valid dùng điều chỉnh; test chỉ chấm cuối.
+Split seed 42 bổ sung phủ biến thể một trang/nhiều trang trong train bằng đổi train-valid,
+giữ nguyên test và các reference registry đã gán. Nhóm chỉ có một mẫu của biến thể vẫn
+chưa có mẫu độc lập để đánh giá biến thể đó; cần thêm dữ liệu.
+`template review` tạo lại HTML. Nếu chuyển bị ngắt, chạy lại
 `template split --apply` để tiếp tục; không chỉnh dữ liệu khi đang chuyển.
 
 ## Molab
 
-Demo registry: mở `notebooks/registry_demo.ipynb` trên Kaggle/Colab GPU, bật Internet,
-thêm secrets `GITHUB_TOKEN`, `HF_TOKEN`. Push code trước và upload
-`groundtruth/registry_pilot/registry_v2` lên đúng đường dẫn đó trong HF dataset private.
-Chạy các cell theo thứ tự: tải code/data → ViT gallery train → retrieval → căn chỉnh/ROI →
-Qwen2.5-VL-3B FP16 → JSON/HTML/ZIP. Model chỉ chạy trên cloud; không cài dependencies GPU local.
-Chọn hóa đơn bằng `DOCUMENT_ID` (mặc định valid ALTRUCK). Các nhóm chưa có reference đúng
-loại trang hoặc căn chỉnh thất bại dùng VLM toàn trang; trường thiếu ROI cũng đọc toàn trang.
-ROI được đọc trước và giá trị hợp lệ được khóa. VLM toàn trang chỉ bổ sung trường còn thiếu
-và items. Trường sai định dạng được thử lại một lần; vẫn lỗi thì null/[] và đánh dấu review,
-không tự đoán ngày hoặc đổi kiểu số. Raw output và lỗi từng trường nằm trong ZIP.
-Ngưỡng retrieval chưa hiệu chỉnh, kết quả là demo và cần review. Tải ZIP/log trước khi session hết.
+Demo đầy đủ trên `notebooks/registry_demo.ipynb` (Kaggle/Colab GPU + Internet).
+Luồng: ViT trang đầu → reference theo single/first/middle/last → tương quan context →
+OCR từ chung hiệu chỉnh vị trí → crop ảnh gốc → Qwen đọc crop → bổ sung trường thiếu/items toàn hóa đơn.
+OCR: PP-OCRv5 mobile, cloud CPU; VLM: Qwen2.5-VL-3B original FP16, GPU.
+Không có registry/vùng tin cậy → VLM toàn trang. Không retry; trường sai định dạng giữ null/[] để review.
+Đây là triển khai mở rộng từ https://arxiv.org/abs/1910.10037, không tái hiện nguyên bản.
+Ngưỡng retrieval/localization chưa hiệu chỉnh, không phải xác suất; cần đo valid trước khi triển khai.
+
+Gán mới bằng Label Studio Docker (không cần chạy model local):
+
+```powershell
+python scripts/prepare_registry_pilot.py --all-templates --include-reference --fresh --output-dir groundtruth/registry_full
+```
+
+Dùng `configs/registry_labeling.xml` trong project mới. Upload ảnh ở `groundtruth/registry_full/images/`
+(chia mỗi lần dưới 100 file). Tên ảnh tự mang template/document/page/role; không nhập metadata bằng tay.
+Chỉ khoanh 10 trường cố định hiện có trên ảnh: company_name, bill_to, ship_to, invoice_id, date,
+purchase_order, currency, totals.subtotal, totals.taxes, totals.total_payment.
+
+- `value`: bắt buộc nếu trường có trên ảnh; bao đủ giá trị và dấu/ký hiệu tiền nếu có, không bao nhãn.
+- `anchor`: tùy chọn; nhãn cố định gần giá trị, cùng tên field. `anchor_text` có thể để trống.
+- `context`: tùy chọn; vùng lớn chứa cả value và nhãn lân cận; hệ thống tự mở rộng nếu không gán.
+- Có nhiều value cùng field: nối anchor → value bằng `anchor_for`, context → value bằng `context_for`.
+- Trường không xuất hiện: bỏ qua. Trang chỉ có items: Submit không bbox; VLM toàn trang đọc items.
+- Không gán nhóm xe. Đừng nhầm Parts Order với Customer PO, tiền thuế với mã số thuế.
+
+Xuất **JSON đầy đủ**, sau đó gắn metadata và build (output registry phải trống):
+
+```powershell
+python scripts/prepare_registry_pilot.py --output-dir groundtruth/registry_full --export EXPORT.json
+python scripts/build_registry_pilot.py groundtruth/registry_full/export_with_metadata.json --output groundtruth/registry_full/registry
+```
+
+Registry schema 2: `<template>/config.json` chứa danh sách reference từng trang, bbox chuẩn hóa,
+anchor/context tùy chọn, metadata/hash; ảnh tham chiếu PNG kèm crop review. Mở `registry/review.html` kiểm tra.
+Không cần OCR lúc build; OCR reference/query cache theo pixel và phiên bản model khi chạy trên cloud.
+Upload thư mục registry đã build tới HF `groundtruth/registry_full/registry`; push code tới GitHub.
+Notebook đọc secrets `HF_TOKEN`, `GITHUB_TOKEN` (private); public dùng `GITHUB_ACCESS="public"`.
+Chọn `DOCUMENT_ID` từ valid, khác hóa đơn reference. Nhóm reference hiếm nằm ngoài benchmark chính.
+Notebook hiện cấu hình thử ALS single `4bbf23dfeefcb0bcb09c`, với `REFERENCE_SMOKE_TEST=True`
+và registry ở `groundtruth/registry_full/single_demo/registry`. Đây là test chính ảnh reference,
+không phải benchmark; đổi flag thành False để chạy valid độc lập theo hướng dẫn trên.
+Cell chạy model hiển thị ngay từng bước: ảnh → ViT → bbox registry → chữ OCR → crop →
+raw VLM theo trường → bổ sung toàn trang → JSON và nguồn từng trường. Các cell Review chỉ
+đọc lại artifacts, không chạy lại model; prompt/raw và kết quả từng bước đều nằm trong ZIP.
+`COMPARE_FULL_PAGE=True` thêm baseline độc lập. ZIP chứa prompt/raw/trace/crop/overlay; chưa tự chấm điểm.
+Tải ZIP/log trước khi session hết. Không cần khớp kích thước ảnh; ảnh cong/méo phối cảnh mạnh cần kiểm tra.
+MVP ưu tiên scan đẹp, đầu vào là các trang đã gom và sắp thứ tự đúng trong một hóa đơn.
 
 Baseline ViT: `notebooks/vit_baseline.ipynb` tự đọc secret/biến môi trường `GITHUB_TOKEN`
 (repo private) và `HF_TOKEN`; không hỏi nhập token, không lưu token vào kết quả.

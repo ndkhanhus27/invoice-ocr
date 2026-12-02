@@ -89,6 +89,32 @@ class SplitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'conflicting'):
             splitter.assign({r['document_id']:r for r in self.records},templates,42)
 
+    def test_missing_train_variant_swaps_valid_and_preserves_test(self):
+        records={r['document_id']:copy.deepcopy(r) for r in self.records}
+        templates={key:{'template_id':value} for key,value in self.templates.items()}
+        before,_=splitter.assign(records,templates,42)
+        rare=next(key for key,role in before.items() if role=='valid')
+        records[rare]['images'].append({'file':'page_002.jpg','sha256':'unique-page-two'})
+        protected=next(key for key,role in before.items() if role=='train')
+        after,groups=splitter.assign(records,templates,42,protected={protected})
+        self.assertEqual(after[rare],'train')
+        self.assertEqual(after[protected],'train')
+        self.assertEqual({k for k,r in before.items() if r=='test'},
+                         {k for k,r in after.items() if r=='test'})
+        self.assertEqual(sorted(before.values()),sorted(after.values()))
+        self.assertEqual(groups['large_v1']['train_variants'],['multi','single'])
+        self.assertEqual(len(groups['large_v1']['variant_swaps']),1)
+
+    def test_test_only_variant_is_reported_without_using_test_for_registry(self):
+        records={r['document_id']:copy.deepcopy(r) for r in self.records}
+        templates={key:{'template_id':value} for key,value in self.templates.items()}
+        before,_=splitter.assign(records,templates,42)
+        rare=next(key for key,role in before.items() if role=='test')
+        records[rare]['images'].append({'file':'page_002.jpg','sha256':'unique-test-page-two'})
+        after,groups=splitter.assign(records,templates,42)
+        self.assertEqual(before,after)
+        self.assertEqual(groups['large_v1']['variants_missing_from_train'],['multi'])
+
     def test_apply_preserves_labels_review_and_is_reproducible(self):
         before={r['document_id']:copy.deepcopy(r) for r in self.records}
         plan=self.plan()

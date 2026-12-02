@@ -63,7 +63,7 @@ def load_records(root):
     return records
 
 
-def assign(records, templates, seed):
+def assign(records, templates, seed, protected=()):
     """Deduplicate source OR complete page content before splitting each template."""
     parent = {key:key for key in records}
     def find(key):
@@ -98,10 +98,37 @@ def assign(records, templates, seed):
         else:
             evaluation = max(1, int(count*.15+.5))
             roles = ['train']*(count-2*evaluation)+['valid']*evaluation+['test']*evaluation
+        # Cover observed single/multi variants using train/valid swaps only.
+        # A duplicate-content unit is indivisible; test and reference stay fixed.
+        variants = [{('single' if len(records[key]['images']) == 1 else 'multi')
+                     for key in batch} for batch in batches]
+        swaps = []
+        if count >= 4:
+            required = set().union(*variants)
+            covered = set().union(*(variants[i] for i,r in enumerate(roles) if r == 'train'))
+            for variant in sorted(required-covered):
+                incoming = [i for i,r in enumerate(roles) if r == 'valid' and variant in variants[i]]
+                for i in incoming:
+                    donors = []
+                    for j,r in enumerate(roles):
+                        if r != 'train' or len(batches[j]) != len(batches[i]) or set(batches[j]) & set(protected):
+                            continue
+                        remaining = set().union(*(variants[k] for k,s in enumerate(roles) if s == 'train' and k != j))
+                        if covered <= remaining | variants[i]:
+                            donors.append(j)
+                    if donors:
+                        j = donors[0]
+                        roles[i],roles[j] = 'train','valid'
+                        swaps.append({'variant':variant,'to_train':batches[i],'to_valid':batches[j]})
+                        covered |= variants[i]
+                        break
         for batch, role in zip(batches, roles):
             assignment.update(dict.fromkeys(batch, role))
+        train_variants = set().union(*(variants[i] for i,r in enumerate(roles) if r == 'train'))
         groups[template] = {'independent_invoices':count, 'documents':sum(map(len,batches)),
-                            'units_by_split':dict(Counter(roles))}
+                            'units_by_split':dict(Counter(roles)), 'variant_swaps':swaps,
+                            'train_variants':sorted(train_variants),
+                            'variants_missing_from_train':sorted(set().union(*variants)-train_variants)}
     return assignment, groups
 
 
@@ -135,14 +162,21 @@ def build_plan(root, seed=42):
         actual = document_row(record, record['split'], root)
         if any(actual[k] != templates[key][k] for k in ('split','first_page','page_count','images_sha256')):
             raise ValueError('Template manifest is stale: '+key)
-    assignment, groups = assign(records, templates, seed)
+    # Preserve already annotated reference invoices in train.
+    protected = set()
+    mapping = root/'groundtruth/registry_pilot/mapping.json'
+    if mapping.is_file():
+        protected.update(r['document_id'] for r in json.loads(mapping.read_text(encoding='utf-8-sig')))
+    for path in (root/'groundtruth/registry_pilot').glob('registry*/*/config.json'):
+        protected.add(json.loads(path.read_text(encoding='utf-8-sig'))['reference']['document_id'])
+    assignment, groups = assign(records, templates, seed, protected)
     updated = {key:relocate(record, assignment[key]) for key,record in records.items()}
     rows = []
     for key in sorted(records, key=lambda k:(SPLITS.index(assignment[k]), k)):
         row = dict(templates[key])
         row.update(split=assignment[key], first_page=updated[key]['images'][0]['file'])
         rows.append(row)
-    summary = {'strategy':'template-stratified unique-content split', 'seed':seed,
+    summary = {'strategy':'template-stratified unique-content split with train single/multi coverage', 'seed':seed,
         'ratios':{'train':.70,'valid':.15,'test':.15},
         'minimum_independent_invoices':{'train':2,'valid':1,'test':1},
         'total_files':len(records), 'unique_contents':sum(g['independent_invoices'] for g in groups.values()),
