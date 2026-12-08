@@ -33,6 +33,22 @@ class DemoFolderTests(unittest.TestCase):
                 for name in names:self.image(Path(td)/name)
                 with self.assertRaises(ValueError):read_folder(td)
 
+    def test_hf_blob_target_names_do_not_replace_snapshot_page_names(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);pages=[]
+            for number in (1,2):
+                path=root/f'01_sample_{number}.jpg';self.image(path)
+                pages.append({'file':path.name,'sha256':file_sha256(path)})
+            (root/'manifest.json').write_text(json.dumps({'cases':[{'case_id':'01_sample','pages':pages}]}))
+            # validate_images resolves HF symlinks to cache/blobs/<hash>.
+            with patch('invoice_ocr.cloud.demo_inputs.validate_images',return_value=[root/'blobs/hash1',root/'blobs/hash2']) as validate:
+                cases=read_folder(root)
+            validate.assert_called_once_with([root/p['file'] for p in pages])
+            self.assertEqual([p.name for p in cases[0]['images']],[p['file'] for p in pages])
+            pages[0]['sha256']='wrong'
+            (root/'manifest.json').write_text(json.dumps({'cases':[{'case_id':'01_sample','pages':pages}]}))
+            with self.assertRaisesRegex(ValueError,'digest mismatch'):read_folder(root)
+
     def test_prepare_preserves_pixels_and_flags_train_overlap(self):
         import csv
         with tempfile.TemporaryDirectory() as td:

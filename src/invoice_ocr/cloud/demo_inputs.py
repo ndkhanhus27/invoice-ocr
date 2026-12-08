@@ -28,11 +28,15 @@ def read_folder(folder):
     cases=[]
     for case_id,pages in sorted(groups.items()):
         if sorted(pages)!=list(range(1,len(pages)+1)):raise ValueError('Missing page number: '+case_id)
-        ordered=validate_images([pages[i] for i in sorted(pages)])
+        # HF snapshot files may be symlinks to hash-named blobs. Validate the
+        # targets, but retain snapshot filenames for manifest/page identity.
+        ordered=[pages[i] for i in sorted(pages)]
+        validate_images(ordered)
         info=metadata.get(case_id,{})
         if info:
             import hashlib
-            if [p.name for p in ordered]!=[p['file'] for p in info['pages']]:raise ValueError('Manifest page order differs')
+            if [p.name for p in ordered]!=[p['file'] for p in info['pages']]:
+                raise ValueError(f'Manifest page order differs for {case_id}: files={[p.name for p in ordered]}, manifest={[p["file"] for p in info["pages"]]}')
             if any(hashlib.sha256(p.read_bytes()).hexdigest()!=m['sha256'] for p,m in zip(ordered,info['pages'])):
                 raise ValueError('Demo image digest mismatch')
         cases.append({'case_id':case_id,'images':ordered,'evaluation_type':info.get('evaluation_type','external_upload_unscored'),
