@@ -3,11 +3,11 @@ import argparse
 import csv
 from datetime import datetime, timezone
 import hashlib
-import html
 import json
 from pathlib import Path
 import shutil
 import sys
+from time import perf_counter
 from types import SimpleNamespace
 
 from PIL import Image
@@ -137,6 +137,8 @@ def main(argv=None):
     output.mkdir(parents=True)
     result_folder=output/'results'; result_folder.mkdir()
     pages=[]
+    timings={}
+    started=perf_counter()
     def report_step(step):
         print('INVOICE_STEP::'+json.dumps({'step':step}),flush=True)
     try:
@@ -151,6 +153,8 @@ def main(argv=None):
             query['document_id']='upload-'+output.name
         sources=uploaded or [output/'dataset'/f'data/documents/{document}/page_{i:03}.jpg'
                              for i in range(1,int(query['page_count'])+1)]
+        timings['data_download']=perf_counter()-started
+        stage_started=perf_counter()
         inputs=result_folder/'input';inputs.mkdir()
         original_folder=result_folder/'original';original_folder.mkdir()
         ocr=PaddleWords(args.ocr_cache or output.parent/'ocr-cache',recognizer=args.ocr_recognizer)
@@ -172,10 +176,12 @@ def main(argv=None):
             'input_mode':'upload' if uploaded else 'dataset',
             'self_reference_smoke_test':query['overlaps_train'],
             'evaluation_type':query['evaluation_type'],'overlaps_train':query['overlaps_train'],'pages':input_manifest})
+        timings['preprocessing']=perf_counter()-stage_started
         report_step('input')
         report_step('preprocessing')
         # Import/engine failures must not silently turn a registry demo into a
         # full-page-only run. Read one actual page before spending time on ViT/VLM.
+        stage_started=perf_counter()
         print('OCR preflight: initializing and reading the real first page',flush=True)
         try:
             words=ocr.read(pages[0])
@@ -183,6 +189,8 @@ def main(argv=None):
             raise RuntimeError('OCR preflight failed; registry extraction was NOT run. '
                 'Restart cloud session and rerun dependency installation. '+repr(error)) from error
         write_json(result_folder/'ocr_preflight.json',{'words':len(words),'engine':ocr.provenance})
+        timings['ocr_preflight']=perf_counter()-stage_started
+        stage_started=perf_counter()
         print('ViT: building gallery and retrieving first page',flush=True)
         ranking=retrieve(output/'dataset',gallery,inputs/'page_001.png',
                          revision=vit_sha,threshold=args.threshold,margin=args.margin)
@@ -194,13 +202,18 @@ def main(argv=None):
             print('Image quality/orientation uncertain: bypass registry; full-page VLM needs review.',flush=True)
         print('Top templates: '+json.dumps(ranking['ranking']),flush=True)
         write_json(result_folder/'retrieval.json',ranking)
+        timings['retrieval']=perf_counter()-stage_started
         report_step('retrieval')
+        stage_started=perf_counter()
         backend=TransformersBackend(SimpleNamespace(model=args.model,revision=model_sha,offline=False,
             device='cuda:0',weights_format='fp16',max_input_tokens=14000,
             max_new_tokens=args.max_new_tokens,max_pixels=1024*28*28,structured_output=True))
         backend.check_model()
+        timings['model_load']=perf_counter()-stage_started
+        stage_started=perf_counter()
         prompt=(ROOT/'prompts/invoice.txt').read_text(encoding='utf-8')
         invoice,trace=process(pages,ranking,registry,backend,prompt,result_folder,ocr=ocr,max_roi_images=args.max_roi_images,on_step=report_step)
+        timings['extraction']=perf_counter()-stage_started
         if args.compare_full_page:
             print('Comparison: independent full-page VLM (no registry values in prompt)',flush=True)
             baseline_folder=result_folder/'full_page_baseline'
@@ -217,23 +230,11 @@ def main(argv=None):
             trace['review_required']=True
         trace['status']='needs_review' if trace['review_required'] else 'ok'
         write_json(result_folder/'result.json',invoice); write_json(result_folder/'trace.json',trace)
+        timings['total']=perf_counter()-started
+        write_json(result_folder/'timings.json',timings)
         report_step('final')
-        body=['<!doctype html><meta charset="utf-8"><title>Registry demo</title><h1>Registry + VLM demo</h1>',
-              '<p>Status: <b>'+html.escape(trace['status'])+'</b>. Model output must be reviewed for content accuracy.</p>',
-              '<h2>Result</h2><pre>'+html.escape((result_folder/'result.json').read_text(encoding='utf-8'))+'</pre>',
-              '<h2>Trace</h2><pre>'+html.escape((result_folder/'trace.json').read_text(encoding='utf-8'))+'</pre>']
-        import base64
-        for page in preprocessing:
-            body.append('<h2>Page '+str(page['page'])+' preprocessing</h2><pre>'+
-                        html.escape(json.dumps(page,ensure_ascii=False,indent=2))+'</pre>')
-            for key in ('original','processed'):
-                body.append('<h3>'+key+'</h3><img style="max-width:45%" src="data:image/png;base64,'+
-                            base64.b64encode((result_folder/page[key]).read_bytes()).decode()+'">')
-        for crop in sorted((result_folder/'crops').glob('*.png')):
-            body.append('<h3>'+html.escape(crop.stem)+'</h3><img style="max-width:95%" src="data:image/png;base64,'+base64.b64encode(crop.read_bytes()).decode()+'">')
-        for image in sorted(result_folder.glob('localization_page_*.jpg')):
-            body.append('<h3>'+html.escape(image.stem)+'</h3><p>Orange: proposal; blue: common OCR word; green: final crop.</p><img style="max-width:95%" src="data:image/jpeg;base64,'+base64.b64encode(image.read_bytes()).decode()+'">')
-        preview=write_page(result_folder,'demo','\n'.join(body))
+        from invoice_ocr.viewers.demo import render_report
+        preview=write_page(result_folder,'demo',render_report(result_folder))
         print('Status: '+trace['status']+'; unresolved fields: '+', '.join(trace['unresolved_fields']),flush=True)
         print('Completed: '+str(preview),flush=True)
     except Exception as error:

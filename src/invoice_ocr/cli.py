@@ -5,7 +5,7 @@ import sys
 
 GROUPS={
     'dataset':('Dataset and HF',{
-        name:'invoice_ocr.dataset.'+name for name in ('prepare','split','review','hub','rebuild')}),
+        name:'invoice_ocr.dataset.'+name for name in ('prepare','split','review','hub','rebuild','demo')}),
     'retrieval':('Frozen ViT mean-cosine retrieval',{
         name:'invoice_ocr.retrieval.'+name for name in ('embed','evaluate')}),
     'registry':('Label Studio metadata and reference builds',{

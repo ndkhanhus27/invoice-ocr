@@ -96,7 +96,12 @@ def inventory(root):
                     if ref['source_image']!=expected or file_sha256(root/expected)!=ref['image_sha256']:
                         raise ValueError('Stale annotation export/mapping source')
             files.add(path.relative_to(root).as_posix())
-    summary={'groups':list(GROUPS),'documents':len(rows),
+    demo_cases=0
+    if (root/'demo').exists():
+        from .demo import validate
+        demo_files,demo_manifest=validate(root)
+        files.update(demo_files);demo_cases=len(demo_manifest['cases'])
+    summary={'groups':list(GROUPS),'documents':len(rows),'demo_cases':demo_cases,
              'pages':len(expected_images),'splits':dict(Counter(r['split'] for r in rows.values())),
              'registry_reference_pages':len(registered),'upload_files':len(files),
              'test_cases':len(expected_memberships['test']),
@@ -107,7 +112,7 @@ def inventory(root):
 
 def plan_sync(local, remote):
     """Only these namespaces are owned by this dataset; preserve repo metadata."""
-    managed=('data/','registry/','groundtruth/','data_split/')
+    managed=('data/','registry/','groundtruth/','data_split/','demo/')
     return {'upload':sorted(local),
             'delete':sorted(name for name in remote if name.startswith(managed) and name not in local)}
 

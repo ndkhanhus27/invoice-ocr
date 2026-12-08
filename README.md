@@ -8,6 +8,7 @@ Không train model. Dữ liệu: 20 train, 9 test độc lập; thêm 2 smoke te
 - `data/documents/`: ảnh theo hóa đơn; `data/splits/`: danh sách train/test và cờ leakage.
 - `data/registry/`: mapping, nhãn chuẩn và ảnh chưa gán; reference lấy từ train.
 - `registry/`: config và ảnh reference đã build, một mẫu cho mỗi vai trò trang.
+- `demo/`: 6 hóa đơn / 9 ảnh đánh số; tái tạo bằng `python -m invoice_ocr dataset demo`. Mẫu 06 trùng train.
 - `viewers/index.html`: mở các trang xem dữ liệu, ảnh gán nhãn và registry.
 - `prompts/`: prompt; `outputs/`: kết quả. Các thư mục dữ liệu không push GitHub.
 
@@ -33,12 +34,12 @@ python -m invoice_ocr dataset hub --repo ndkhanhus27/invoice-ocr-data --apply
 
 **Notebook — Kaggle/Colab GPU**
 
-- `notebooks/registry_demo.ipynb`: upload ảnh của một hóa đơn, xác nhận thứ tự trang rồi chạy; xuất log/crop/JSON/ZIP.
+- `notebooks/registry_demo.ipynb`: đọc `demo/` lần lượt, hiện bảng/ảnh/crop và xuất ZIP; vẫn hỗ trợ upload riêng.
 - `notebooks/vit_baseline.ipynb`: chỉ đo retrieval, không chạy OCR/VLM.
 
 Cập nhật GitHub và HF trước khi chạy. Đặt secret `HF_TOKEN`; repo private thêm `GITHUB_TOKEN`
 và chọn `GITHUB_ACCESS="private"` trong registry demo.
-Mặc định `INPUT_MODE="upload"`; đổi sang `"dataset"` để chọn `DOCUMENT_ID` từ `data/splits/test.jsonl`.
+Mặc định `INPUT_MODE="demo_folder"`, tự tải `demo/` từ HF; có thể đổi sang `"upload"` hoặc `"dataset"`.
 `COSINE_THRESHOLD`, `MINIMUM_MARGIN` là ngưỡng thử nghiệm, không phải xác suất.
 
 Kiểm tra code: `python -m unittest discover -s tests -q`.

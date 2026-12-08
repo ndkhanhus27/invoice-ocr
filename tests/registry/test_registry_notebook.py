@@ -1,12 +1,13 @@
 """Notebook rendering uses actual artifacts and treats model text as inert data."""
 import json
+import inspect
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from invoice_ocr.cloud.notebook import table, show_step
+from invoice_ocr.cloud.notebook import table, show_step, run_cases
 
 
 class NotebookRenderingTests(unittest.TestCase):
@@ -35,9 +36,10 @@ class NotebookRenderingTests(unittest.TestCase):
         notebook=Path(__file__).resolve().parents[2]/'notebooks/registry_demo.ipynb'
         cells=json.loads(notebook.read_text(encoding='utf-8'))['cells']
         source=''.join(''.join(c['source']) for c in cells if c['cell_type']=='code')
-        self.assertIn('INVOICE_STEP::',source)
-        self.assertIn('invoice_ocr.cloud.notebook import show_step',source)
-        self.assertIn('subprocess.Popen',source)
+        worker=inspect.getsource(run_cases)
+        self.assertIn('INVOICE_STEP::',worker)
+        self.assertIn('invoice_ocr.cloud.notebook import run_cases',source)
+        self.assertIn('subprocess.Popen',worker)
         self.assertNotIn('511.78',source)
         for step in ['input','preprocessing','retrieval','registry','ocr','localization','crops','registry_values','final']:
             self.assertIn(repr(step),source)
@@ -53,4 +55,5 @@ class NotebookRenderingTests(unittest.TestCase):
                 show_step(root,'preprocessing')
             rendered=''.join(str(call.args[0]) for call in display.call_args_list)
             self.assertIn('orientation_ambiguous',rendered)
-            self.assertEqual(fake.Image.call_count,2)
+            self.assertEqual(rendered.count('src="data:image/png;base64,'),2)
+            self.assertIn('grid compare',rendered)

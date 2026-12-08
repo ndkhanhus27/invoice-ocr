@@ -5,7 +5,7 @@ from pathlib import Path
 from invoice_ocr.storage.files import _write_atomic
 
 ASSETS = Path(__file__).with_name('assets')
-TITLES = {'dataset':'Dữ liệu demo', 'annotation':'Ảnh gán nhãn registry',
+TITLES = {'dataset':'Dữ liệu demo', 'demo_inputs':'Ảnh chạy demo theo thứ tự', 'annotation':'Ảnh gán nhãn registry',
           'registry':'Registry — các vùng trích xuất', 'demo':'Kết quả trích xuất',
           'retrieval':'Kết quả nhận diện nhóm'}
 

@@ -73,4 +73,5 @@ class UploadTests(unittest.TestCase):
         text=''.join(''.join(c['source']) for c in nb['cells'] if c['cell_type']=='code')
         self.assertIn('create_upload_ui(RUN / "uploads")',text)
         self.assertIn('not UPLOAD_STATE["paths"]',text)
-        self.assertIn('command += ["--images"',text)
+        self.assertIn('"images":UPLOAD_STATE["paths"]',text)
+        self.assertIn('run_cases(RUN, cases',text)
