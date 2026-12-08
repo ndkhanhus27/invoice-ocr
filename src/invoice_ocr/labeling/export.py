@@ -34,7 +34,7 @@ def export(directory, splits=SPLITS):
                 continue
             for image in record['images']:
                 path = (ROOT/image['file']).resolve()
-                if not path.is_relative_to((ROOT/'data'/split).resolve()) or file_sha256(path) != image['sha256']:
+                if not path.is_relative_to((ROOT/'data/documents').resolve()) or file_sha256(path) != image['sha256']:
                     raise ValueError('Image missing or changed: '+image['file'])
         write_jsonl(directory/'reviewed'/(split+'.jsonl'), records)
         print(f'{split}: {len(records)} reviewed invoices, {sum(len(r["images"]) for r in records)} images', flush=True)
@@ -48,10 +48,10 @@ def package(directory, split):
     archive = ROOT/('invoice-reviewed-'+split+'.zip')
     temporary = archive.with_suffix('.zip.tmp')
     # Whitelist source/assets; never include .env, local caches or unrelated labels.
-    patterns = {'src': '*.py', 'scripts': '*.py',
+    patterns = {'src': '*.py',
                 'requirements': '*.txt', 'configs': '*.env.example', 'prompts': '*.txt'}
     files = [p for directory, pattern in patterns.items() for p in (ROOT/directory).rglob(pattern)]
-    files.extend(p for p in (ROOT/'src/invoice_ocr/review/static').glob('*') if p.suffix in ('.html', '.css', '.js'))
+    files.extend(p for p in (ROOT/'src/invoice_ocr/labeling/review/static').glob('*') if p.suffix in ('.html', '.css', '.js'))
     files.append(ROOT/'pyproject.toml')
     with ZipFile(temporary, 'w', ZIP_DEFLATED) as z:
         for path in files:
@@ -61,12 +61,12 @@ def package(directory, split):
         for record in records:
             for image in image_entries(record['images']):
                 path = (ROOT/image['file']).resolve()
-                if not path.is_relative_to((ROOT/'data'/split).resolve()) or file_sha256(path) != image['sha256']:
+                if not path.is_relative_to((ROOT/'data/documents').resolve()) or file_sha256(path) != image['sha256']:
                     raise ValueError('Image identity changed: '+image['file'])
                 if image['file'] not in seen:
                     z.write(path, image['file'])
                     seen.add(image['file'])
-        z.writestr('groundtruth/reviewed/'+split+'.jsonl', ''.join(dumps_exact(r)+'\n' for r in records))
+        z.writestr('data/reviewed/'+split+'.jsonl', ''.join(dumps_exact(r)+'\n' for r in records))
     temporary.replace(archive)
     print('ZIP:', archive, flush=True)
     return archive
@@ -74,7 +74,7 @@ def package(directory, split):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--groundtruth', type=Path, default=ROOT/'groundtruth')
+    parser.add_argument('--groundtruth', type=Path, default=ROOT/'data')
     parser.add_argument('--split', choices=(*SPLITS,'all'), default='all')
     parser.add_argument('--zip', action='store_true')
     args = parser.parse_args(argv)

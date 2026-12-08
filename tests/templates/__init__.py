@@ -1,1 +1,0 @@
-"""Template manifest preparation tests."""

@@ -37,8 +37,8 @@ def read_settings(path):
 def pdf_source(record):
     """Validate original PDF identity; never render or send the preview images."""
     path = (ROOT / record['source']).resolve()
-    if not path.is_relative_to((ROOT / 'data_split').resolve()) or path.suffix.lower() != '.pdf':
-        raise ValueError('Labeling requires an original PDF under data_split: '+record['source'])
+    if not path.is_relative_to((ROOT / 'data/raw').resolve()) or path.suffix.lower() != '.pdf':
+        raise ValueError('Labeling requires an original PDF under data/raw: '+record['source'])
     if not path.is_file() or file_sha256(path) != record['source_sha256']:
         raise ValueError('Original PDF missing or changed: '+record['source'])
     return path
@@ -117,7 +117,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--env-file',type=Path,default=ROOT/'.env.labeling')
     parser.add_argument('--split',choices=SPLITS,default='train')
-    parser.add_argument('--groundtruth',type=Path,default=ROOT/'groundtruth')
+    parser.add_argument('--groundtruth',type=Path,default=ROOT/'data')
     parser.add_argument('--output',type=Path,help='Default: outputs/labeling/generate/<split>')
     parser.add_argument('--model',help='Overrides GEMINI_MODEL')
     parser.add_argument('--document-id',help='Process one particular invoice')

@@ -59,7 +59,7 @@ def evaluate(groundtruth, predictions, output):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--groundtruth',type=Path,default=ROOT/'groundtruth/reviewed/test.jsonl')
+    parser.add_argument('--groundtruth',type=Path,default=ROOT/'data/reviewed/test.jsonl')
     parser.add_argument('--predictions',type=Path,required=True)
     parser.add_argument('--output',type=Path,default=ROOT/'outputs/evaluation-test')
     args=parser.parse_args(argv)

@@ -1,87 +1,267 @@
-"""Shared image discovery, identity, validation and output for every model backend."""
-from __future__ import annotations
-
+"""Two-pass extraction: grouped registry crops, then unresolved full-page fields."""
 import hashlib
-import time
+import re
+from string import Template
 
-from ..storage.files import documents, file_sha256, image_paths, images_digest, load_images, write_json
-from ..contracts.invoice import parse_invoice
-from .backends.transformers import load_model, TransformersBackend
+from PIL import Image, ImageOps
 
+from invoice_ocr.config import ROOT
+from invoice_ocr.contracts.invoice import TEXT_KEYS, validate_invoice, invoice_json_schema
+from invoice_ocr.storage.files import loads_exact, dumps_exact, write_json
+from invoice_ocr.registry.store import load_references
+from .localization import collect_crops
+from .ocr import PaddleWords
 
-def jobs(args):
-    _, invoices = documents(args.input)
-    if args.input.is_dir() and args.output.resolve().is_relative_to(args.input.resolve()):
-        raise ValueError('Output must be outside the image input directory')
-    if args.limit:
-        invoices = invoices[:args.limit]
-    result = [(path, args.output / ((path.stem if path.is_file() else path.name) + '.json')) for path in invoices]
-    for _, target in result:
-        if target.exists() and not args.overwrite:
-            raise ValueError(f'Output exists: {target}; choose a new run or --overwrite')
-    return result
+FIELDS = (*TEXT_KEYS, 'items', 'totals.subtotal', 'totals.total_payment', 'totals.taxes')
 
 
-def extract(args, *, model_loader=None, image_loader=None, client_factory=None):
-    work = jobs(args)
-    prompt = args.prompt.read_text(encoding='utf-8')
-    backend_name = getattr(args, 'backend', 'transformers')
-    if backend_name == 'ollama':
-        from .backends.ollama import OllamaClient
-        backend = (client_factory or OllamaClient)(args)
-    elif backend_name == 'transformers':
-        backend = TransformersBackend(args, model_loader=model_loader or load_model)
+def empty_invoice():
+    return {**dict.fromkeys(TEXT_KEYS), 'items': [],
+            'totals': {'subtotal': None, 'total_payment': None, 'taxes': []}}
+
+
+def set_field(invoice, field, value):
+    if field.startswith('totals.'):
+        invoice['totals'][field.split('.')[1]] = value
     else:
-        raise ValueError('Unknown extraction backend: ' + str(backend_name))
-    identity = None
-    if backend_name == 'transformers' and getattr(args, 'weights_format', 'bnb4') == 'bf16':
-        identity = backend.check_model()  # Fail once at load time instead of repeating a failed 31B load per invoice.
-    failures = 0
-    for document, target in work:
-        record = {'label_format': 'invoice-v4', 'document_id': document.stem if document.is_file() else document.name,
-                  'source': str(document.resolve()), 'backend': backend_name,
-                  'model': args.ollama_model if backend_name == 'ollama' else args.model,
-                  'model_revision': None, 'prompt_sha256': hashlib.sha256(prompt.encode()).hexdigest(),
-                  'settings': {'max_edge': args.max_edge, 'max_new_tokens': args.max_new_tokens}, 'status': 'ok'}
-        if backend_name == 'ollama':
-            record['settings'].update(device=args.ollama_device, num_ctx=args.ollama_num_ctx,
-                                      num_threads=args.ollama_num_threads, temperature=0, seed=42)
-        else:
-            record['settings'].update(weights_format=getattr(args, 'weights_format', 'bnb4'),
-                                      device=getattr(args, 'device', None), do_sample=False,
-                                      max_input_tokens=getattr(args, 'max_input_tokens', None))
-            if getattr(args, 'weights_format', 'bnb4') == 'bf16':
-                record['settings'].update(thinking=False, vision_soft_tokens=getattr(args, 'vision_soft_tokens', 1120))
-        frames = []
+        invoice[field] = value
+
+
+def get_field(invoice, field):
+    return invoice['totals'][field.split('.')[1]] if field.startswith('totals.') else invoice[field]
+
+
+def decode_object(raw):
+    cleaned = re.sub(r'^```(?:json)?\s*', '', raw.strip(), count=1)
+    cleaned = re.sub(r'\s*```$', '', cleaned, count=1)
+    obj = loads_exact(cleaned)
+    if not isinstance(obj, dict):
+        raise ValueError('Expected a JSON object')
+    return obj
+
+
+def validate_field(field, value):
+    candidate = empty_invoice()
+    set_field(candidate, field, value)
+    validate_invoice(candidate)
+
+
+def render_prompt(folder, name, **values):
+    return Template((folder/name).read_text(encoding='utf-8')).substitute(values)
+
+
+def decoder_schema(value):
+    """LMFE 0.11.3 drops sibling constraints for type lists; use explicit branches.
+
+    Keep the shared API schema/validator unchanged. Each non-null branch retains
+    pattern/minimum/etc. No model values are transformed here.
+    """
+    if isinstance(value,list): return [decoder_schema(item) for item in value]
+    if not isinstance(value,dict): return value
+    converted={key:decoder_schema(item) for key,item in value.items()}
+    if isinstance(converted.get('type'),list):
+        kinds=converted.pop('type')
+        return {'anyOf':[{'type':kind,**converted} if kind!='null' else {'type':'null'} for kind in kinds]}
+    return converted
+
+
+def stage_schema(fields=None, counts=None):
+    full=decoder_schema(invoice_json_schema())
+    if fields is None: return full
+    properties={}
+    for field in fields:
+        spec=(full['properties']['totals']['properties'][field.split('.')[1]]
+              if field.startswith('totals.') else full['properties'][field])
+        properties[field]=({'type':'array','items':spec,'minItems':counts[field],'maxItems':counts[field]}
+                           if counts is not None else spec)
+    return {'type':'object','properties':properties,'required':list(properties),'additionalProperties':False}
+
+
+def call_vlm(backend, images, prompt, output, name, trace, *, schema=None):
+    """One inference only. Preserve raw output even when JSON or generation is incomplete."""
+    (output/(name+'_prompt.txt')).write_text(prompt, encoding='utf-8')
+    trace['calls'].append({'stage': name, 'images': len(images),
+                           'structured_output':getattr(backend,'structured_output',False) is True,
+                           'prompt_sha256': hashlib.sha256(prompt.encode()).hexdigest()})
+    write_json(output/'pipeline_trace.json', trace)
+    if getattr(backend,'structured_output',False) is True:
+        if schema is None: raise ValueError('Structured output requires an explicit stage schema')
+        write_json(output/(name+'_schema.json'),schema)
+        response = backend.generate_json(images,prompt,schema)
+    else:
+        response = backend.generate(images, prompt)
+    raw = response.get('message', {}).get('content', '')
+    (output/(name+'_raw.txt')).write_text(raw, encoding='utf-8')
+    if not response.get('done') or response.get('done_reason') == 'length':
+        trace['validation_issues'].append({'stage': name, 'field': 'response',
+                                            'error': 'Incomplete generation; review token budget'})
+        trace['review_required'] = True
+        return None
+    try:
+        return decode_object(raw)
+    except (ValueError, TypeError) as error:
+        trace['validation_issues'].append({'stage': name, 'field': 'response', 'error': str(error)})
+        trace['review_required'] = True
+        return None
+
+
+def supplement(invoice, locked, pages, backend, prompt, output, trace, *, prompt_dir=None, on_step=None):
+    """One full-page call for unresolved fields; no repair/retry and no overwrite."""
+    prompt_dir = prompt_dir or ROOT/'prompts'
+    pending = [field for field in FIELDS if field not in locked]
+    trace['locked_roi_fields'] = sorted(locked)
+    trace['supplement_fields'] = pending.copy()
+    fallback = trace['fallback_reason'] is not None
+    if fallback:
+        request = prompt
+        stage = 'full_page'
+    else:
+        request = render_prompt(prompt_dir, 'registry_supplement.txt',
+            requested_fields=dumps_exact(pending),
+            locked_fields=dumps_exact({field:get_field(invoice, field) for field in sorted(locked)}),
+            invoice_rules=prompt.split('OUTPUT SCHEMA')[0])
+        stage = 'supplement'
+    print(f'VLM: {stage} ({len(pending)} unresolved fields, no retry)', flush=True)
+    obj = call_vlm(backend, pages, request, output, stage, trace,
+                   schema=stage_schema(None if fallback else pending))
+    unresolved = []
+    if obj is not None:
+        expected = set(pending) if not fallback else {*TEXT_KEYS, 'items', 'totals'}
+        extras = set(obj)-expected
+        if extras:
+            trace['validation_issues'].append({'stage':stage,'field':'response',
+                'error':'Unrequested keys ignored: '+', '.join(sorted(extras))})
+            trace['review_required'] = True
+    for field in pending:
         try:
-            record['images'] = [{'file': path.name, 'sha256': file_sha256(path)} for path in image_paths(document)]
-            record['images_sha256'] = images_digest(record['images'])
-            if identity is None:
-                identity = backend.check_model()
-            record['model_revision'] = identity.get('digest')
-            frames = (image_loader or load_images)(document, args.max_edge)
-            if len(frames) != len(record['images']):
-                raise ValueError('All invoice images must be provided together')
-            print(f"processing {record['document_id']}: {len(frames)} page(s)", flush=True)
-            started = time.perf_counter()
-            response = backend.generate(frames, prompt)
-            record['inference_seconds'] = response.get('inference_seconds', round(time.perf_counter() - started, 3))
-            if backend_name == 'ollama':
-                record['ollama_metrics'] = {key: response[key] for key in (
-                    'total_duration', 'load_duration', 'prompt_eval_count', 'prompt_eval_duration',
-                    'eval_count', 'eval_duration', 'done_reason') if key in response}
-            record['generated_tokens'] = response.get('eval_count')
-            record['raw_text'] = response.get('message', {}).get('content', '')
-            if not response.get('done') or response.get('done_reason') == 'length':
-                raise ValueError('Incomplete model output: token limit reached; increase max_new_tokens/context and review')
-            record['extraction'] = parse_invoice(record['raw_text'])
-        except Exception as error:
-            record.update(status='error', error=f'{type(error).__name__}: {error}')
-            failures += 1
+            if obj is None:
+                raise ValueError('No valid JSON response')
+            value = get_field(obj, field) if fallback else obj[field]
+            validate_field(field, value)
+            set_field(invoice, field, value)
+            trace['fields'].setdefault(field, {})['source'] = stage
+        except (ValueError, TypeError, KeyError) as error:
+            unresolved.append(field)
+            trace['fields'].setdefault(field, {})['source'] = 'unresolved'
+            trace['validation_issues'].append({'stage':stage, 'field':field, 'error':str(error)})
+    trace['unresolved_fields'] = unresolved
+    trace['review_required'] |= bool(unresolved)
+    write_json(output/'pipeline_trace.json', trace)
+    write_json(output/'field_sources.json',[{'field':field,'value':get_field(invoice,field),
+        'source':trace['fields'].get(field,{}).get('source','unresolved')} for field in FIELDS])
+    if on_step: on_step(stage)
+    return validate_invoice(invoice), trace
+
+
+def process(pages, ranking, registry_root, backend, prompt, output, *, prompt_dir=None, ocr=None, localizer=None, max_roi_images=10, on_step=None):
+    if not 1<=max_roi_images<=10:
+        raise ValueError('max_roi_images must be 1..10 for the demo token budget')
+    output.mkdir(parents=True, exist_ok=True)
+    prompt_dir = prompt_dir or ROOT/'prompts'
+    trace = {'retrieval':ranking, 'fallback_reason':None, 'fields':{},
+             'review_required':False, 'validation_issues':[], 'calls':[]}
+    invoice = empty_invoice()
+    locked = set()
+    def finish():
+        return supplement(invoice, locked, pages, backend, prompt, output, trace, prompt_dir=prompt_dir,on_step=on_step)
+    if not ranking['accepted']:
+        trace['fallback_reason'] = 'retrieval_rejected'
+        return finish()
+    template = ranking['ranking'][0]['template_id']
+    labels = {}
+    references = load_references(registry_root,template)
+    if not references:
+        trace['fallback_reason'] = 'template_not_registered'
+        return finish()
+    preview=output/'references';preview.mkdir(exist_ok=True)
+    manifest=[]
+    from PIL import ImageDraw
+    from .localization import pixel_box
+    for index,(config,path) in enumerate(references,1):
+        filename=f'reference_{index:03}.png'
+        with Image.open(path) as original:
+            image=original.convert('RGB')
+        try:
+            drawing=ImageDraw.Draw(image)
+            for field,regions in config['fields'].items():
+                for region in regions:
+                    box=pixel_box(region['bbox'],image.size)
+                    drawing.rectangle(box,outline='red',width=3)
+                    drawing.text((box[0],max(0,box[1]-12)),field,fill='red')
+                    if region.get('context'):
+                        drawing.rectangle(pixel_box(region['context'],image.size),outline='orange',width=2)
+            for regions in config.get('anchors',{}).values():
+                for region in regions:
+                    drawing.rectangle(pixel_box(region['bbox'],image.size),outline='blue',width=2)
+            image.save(preview/filename)
         finally:
-            for frame in frames:
-                frame.close()
-        write_json(target, record)
-        print(record['status'], target, flush=True)
-    print(f'Finished {len(work)} invoices; {failures} errors', flush=True)
-    return 1 if failures else 0
+            image.close()
+        manifest.append({**config,'preview':'references/'+filename})
+    write_json(output/'registry_manifest.json',manifest)
+    if on_step: on_step('registry')
+    kwargs = {'locate':localizer} if localizer is not None else {}
+    crops,labels = collect_crops(pages,references,output,trace,
+        ocr if ocr is not None else PaddleWords(output.parent/'ocr-cache'),on_step=on_step,**kwargs)
+    if not crops:
+        trace['fallback_reason'] = 'no_reliable_registry_regions'
+        return finish()
+    # Keep complete field groups. Skipped fields go to the full-page pass rather
+    # than silently treating the first few regions as the entire evidence set.
+    budget = max_roi_images
+    trace['roi_budget_skipped_fields'] = []
+    for field in list(crops):
+        if len(crops[field])>budget:
+            trace['roi_budget_skipped_fields'].append(field)
+            for crop in crops.pop(field): crop.close()
+        else:
+            budget -= len(crops[field])
+    if not crops:
+        trace['fallback_reason'] = 'registry_crop_budget_exceeded'
+        return finish()
+    folder = output/'crops'; folder.mkdir(exist_ok=True)
+    images, manifest = [], []
+    try:
+        for field, regions in crops.items():
+            for index, crop in enumerate(regions, 1):
+                crop.save(folder/f'{field}__{index}.png')
+                images.append(crop)
+                manifest.append({'image':len(images), 'field':field, 'region':index,
+                    **({k:v for k,v in labels[field][index-1].items() if k in ('page','role','reference_id','final_bbox','method')} if field in labels else {})})
+        write_json(output/'crop_manifest.json', manifest)
+        if on_step: on_step('crops')
+        request = render_prompt(prompt_dir, 'registry_extract.txt',
+            crop_manifest=dumps_exact(manifest), requested_fields=dumps_exact(list(crops)))
+        print(f'VLM: registry crops ({len(images)} images in ONE call)', flush=True)
+        obj = call_vlm(backend, images, request, output, 'registry', trace,
+                       schema=stage_schema(list(crops),{field:len(regions) for field,regions in crops.items()}))
+        if obj is not None and set(obj)-set(crops):
+            trace['validation_issues'].append({'stage':'registry','field':'response','error':'Unrequested ROI keys ignored'})
+            trace['review_required'] = True
+        for field, regions in crops.items():
+            evidence = []
+            values = obj.get(field) if obj is not None else None
+            if not isinstance(values, list) or len(values) != len(regions):
+                evidence.append({'error':'Expected one value per region'})
+            else:
+                for value in values:
+                    try:
+                        validate_field(field, value)
+                        evidence.append({'value':value})
+                    except (ValueError, TypeError) as error:
+                        evidence.append({'error':str(error), 'raw_value':value})
+            valid = [e['value'] for e in evidence if 'value' in e and e['value'] is not None and e['value'] != []]
+            conflict = bool(valid) and any(v != valid[0] for v in valid[1:])
+            if valid and not conflict:
+                set_field(invoice, field, valid[0])
+                locked.add(field)
+            trace['fields'][field] = {'source':'roi' if field in locked else 'pending_supplement',
+                                     'regions':evidence, 'conflict':conflict}
+            trace['review_required'] |= conflict or any('error' in e for e in evidence)
+    finally:
+        for regions in crops.values():
+            for crop in regions:
+                crop.close()
+    write_json(output/'registry_values.json',{'fields':trace['fields'],'locked_fields':sorted(locked)})
+    write_json(output/'pipeline_trace.json',trace)
+    if on_step: on_step('registry_values')
+    return finish()

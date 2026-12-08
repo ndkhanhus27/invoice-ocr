@@ -29,8 +29,8 @@ class JudgmentTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.directory = self.root/'groundtruth'
-        source = self.root/'data_split/train/demo.pdf'
+        self.directory = self.root/'data'
+        source = self.root/'data/raw/train/demo.pdf'
         source.parent.mkdir(parents=True)
         source.write_bytes(b'%PDF-1.7 fake original document')
         root_patch = patch.object(labeler, 'ROOT', self.root)
@@ -38,12 +38,12 @@ class JudgmentTests(unittest.TestCase):
         self.addCleanup(root_patch.stop)
         images = []
         for i in (1,2):
-            path = self.root/f'data/train/doc/page_{i:03}.jpg'
+            path = self.root/f'data/documents/doc/page_{i:03}.jpg'
             path.parent.mkdir(parents=True,exist_ok=True)
             path.write_bytes(b'fake-image-'+str(i).encode())
             images.append({'file':path.relative_to(self.root).as_posix(),'sha256':file_sha256(path)})
         self.original = {'label_format':'invoice-v4','document_id':'doc','split':'train',
-            'source':'data_split/train/demo.pdf','source_sha256':file_sha256(source),'images':images,'annotation':label(),
+            'source':'data/raw/train/demo.pdf','source_sha256':file_sha256(source),'images':images,'annotation':label(),
             'auto_labeled':True,'review_status':'needs_review','verification':{'status':'pending'},
             'review':{'action':'pending_verification','model':'gemini-3.1-flash-lite','reviewed_at':None,
                       'input_type':'pdf','source_sha256':file_sha256(source),'prompt_sha256':'p'*64}}

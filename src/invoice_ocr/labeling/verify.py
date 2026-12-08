@@ -97,7 +97,7 @@ def apply_judgment(store, original, result):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--split', choices=(*SPLITS,'all'), default='all')
-    parser.add_argument('--groundtruth', type=Path, default=ROOT/'groundtruth')
+    parser.add_argument('--groundtruth', type=Path, default=ROOT/'data')
     parser.add_argument('--env-file', type=Path, default=ROOT/'.env.labeling')
     parser.add_argument('--model', help='Independent checker; otherwise CHECK_MODEL in .env.labeling')
     parser.add_argument('--document-id')

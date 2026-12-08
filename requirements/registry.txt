@@ -1,12 +1,8 @@
--r base.txt
-numpy>=1.26,<3
+-r vit.txt
 opencv-python-headless>=4.10,<5
 paddlepaddle==3.2.2
 paddleocr==3.3.2
 paddlex==3.3.13
 lm-format-enforcer==0.11.3
-transformers>=4.57.1,<5
 accelerate>=1.10,<2
-huggingface-hub>=0.34,<1
-safetensors>=0.6,<1
 # Use the CUDA torch already supplied by Kaggle/Colab; do not replace it here.

@@ -1,7 +1,6 @@
-# Retains an existing compatible CUDA torch build on Molab.
+-r local.txt
+# Keep the existing CUDA torch supplied by Kaggle/Colab.
 torch>=2.4,<3
-transformers>=4.57.1,<6
-huggingface-hub>=0.34,<2
+transformers>=4.57.1,<5
 numpy>=1.26,<3
-Pillow>=10,<13
 safetensors>=0.6,<1

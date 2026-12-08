@@ -1,55 +1,51 @@
-"""CLI for extraction, labeling and evaluation; load optional SDKs on demand."""
-from __future__ import annotations
-
-import importlib
+"""Single CLI router; each feature owns its detailed arguments and optional imports."""
 import argparse
+import importlib
 import sys
 
-from .config import parse_args
+GROUPS={
+    'dataset':('Dataset and HF',{
+        name:'invoice_ocr.dataset.'+name for name in ('prepare','split','review','hub','rebuild')}),
+    'retrieval':('Frozen ViT mean-cosine retrieval',{
+        name:'invoice_ocr.retrieval.'+name for name in ('embed','evaluate')}),
+    'registry':('Label Studio metadata and reference builds',{
+        name:'invoice_ocr.registry.'+name for name in ('annotation','build')}),
+    'label':('Generate, verify, review and export invoice labels',{
+        **{name:'invoice_ocr.labeling.'+name for name in ('prepare','generate','verify','export')},
+        'review':'invoice_ocr.labeling.review.server'}),
+}
 
 
 def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    bootstrap = argparse.ArgumentParser(add_help=False)
+    argv=list(sys.argv[1:] if argv is None else argv)
+    bootstrap=argparse.ArgumentParser(add_help=False)
     bootstrap.add_argument('--env-file')
-    selected, forwarded = bootstrap.parse_known_args(argv)
-    if len(forwarded) >= 2 and forwarded[0] == 'template' and forwarded[1] in ('prepare', 'split', 'review', 'embed', 'evaluate'):
-        return importlib.import_module('invoice_ocr.templates.'+forwarded[1]).main(forwarded[2:]) or 0
-    if forwarded and forwarded[0] == 'evaluate':
-        module = 'invoice_ocr.evaluation.runner'
-        arguments = forwarded[1:]
-        result = importlib.import_module(module).main(arguments)
-        return result or 0
-    label_modules = {name: 'invoice_ocr.labeling.'+name for name in ('prepare', 'generate', 'verify', 'export', 'migrate')}
-    label_modules['review'] = 'invoice_ocr.review.server'
-    if len(forwarded) >= 2 and forwarded[0] == 'label' and forwarded[1] in label_modules:
-        module = label_modules[forwarded[1]]
-        arguments = forwarded[2:]
-        if selected.env_file and forwarded[1] in ('generate', 'verify'):
-            arguments += ['--env-file', selected.env_file]
-        result = importlib.import_module(module).main(arguments)
-        return result or 0
-    args = parse_args(argv)
-    if args.command in ('extract', 'plan'):
-        from .extraction.pipeline import extract, jobs
-        if args.command == 'extract':
-            return extract(args)
-        for source, target in jobs(args):
-            print(f'{source} -> {target}')
-        return 0
-    if args.command == 'gpu':
-        from .extraction.backends import transformers
-        return {'setup': transformers.setup_gpu, 'doctor': transformers.doctor,
-                'download': transformers.download}[args.gpu_action](args) or 0
-    if args.command == 'ollama':
-        from .extraction.backends.ollama import doctor
-        return doctor(args)
-    return 0
+    selected,forwarded=bootstrap.parse_known_args(argv)
+    parser=argparse.ArgumentParser(description='Invoice demo: data, registry, cloud inference and evaluation')
+    parser.add_argument('--env-file',help='Label API configuration, only for label generate/verify')
+    commands=parser.add_subparsers(dest='command',required=True)
+    for name,(description,routes) in GROUPS.items():
+        group=commands.add_parser(name,help=description)
+        actions=group.add_subparsers(dest='action',required=True)
+        for action,module in routes.items():
+            leaf=actions.add_parser(action,add_help=False,help='Use '+name+' '+action+' --help')
+            leaf.set_defaults(module=module)
+    for name,module,description in (
+        ('demo','invoice_ocr.cloud.demo','Run end-to-end on a cloud GPU'),
+        ('evaluate','invoice_ocr.evaluation.runner','Score extracted invoice JSON against reviewed labels')):
+        leaf=commands.add_parser(name,add_help=False,help=description)
+        leaf.set_defaults(module=module)
+    args,remaining=parser.parse_known_args(forwarded)
+    if selected.env_file:
+        if args.module not in ('invoice_ocr.labeling.generate','invoice_ocr.labeling.verify'):
+            parser.error('--env-file is only supported by label generate/verify')
+        remaining += ['--env-file',selected.env_file]
+    return importlib.import_module(args.module).main(remaining) or 0
 
 
 def entrypoint(argv=None):
     try:
         raise SystemExit(main(argv))
     except Exception as error:
-        print(f'ERROR: {type(error).__name__}: {error}', file=sys.stderr)
+        print(f'ERROR: {type(error).__name__}: {error}',file=sys.stderr)
         raise SystemExit(1) from None

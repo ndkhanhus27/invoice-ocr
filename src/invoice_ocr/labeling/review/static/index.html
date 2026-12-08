@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gán nhãn hóa đơn từ ảnh</title>
+<link rel="stylesheet" href="/static/review.css">
+</head>
+<body>
+<header><h1>Gán nhãn hóa đơn từ ảnh</h1><div class="hint">Nhãn hiện tại → kiểm tra bằng model độc lập → khớp toàn bộ: tự reviewed; có lệch/lỗi: bạn đối chiếu ảnh và xác nhận.</div></header>
+<div class="toolbar">
+<select id="split" aria-label="Tập"><option>train</option><option>test</option></select>
+<input id="search" placeholder="Tìm mã / vendor / tên gốc">
+<select id="filter"><option value="attention" selected>Có lệch / lỗi — cần kiểm tra</option><option value="pending">Nhãn hiện tại — chờ bộ kiểm tra độc lập</option><option value="unlabeled">Chưa có nhãn ban đầu</option><option value="agreed">Hai kết quả khớp — tự reviewed</option><option value="reviewed">Đã reviewed — tất cả</option><option value="needs_review">Chưa reviewed — tất cả</option><option value="all">Tất cả</option></select>
+<button id="prev">←</button><select id="doc" aria-label="Hóa đơn"></select><button id="next">→</button>
+<button id="reload">Tải trạng thái mới</button><button id="export">Xuất nhãn tập này</button><button id="import">Nhập JSONL</button><input id="importFile" type="file" accept=".jsonl" hidden>
+</div>
+<div id="counts"></div><div id="empty" hidden>Không có hóa đơn phù hợp.</div>
+<main id="main" hidden>
+<section class="panel">
+<div class="row"><label>Ảnh <select id="image"></select></label><button id="imagePrev">← Ảnh</button><button id="imageNext">Ảnh →</button><a id="original" target="_blank" rel="noopener">Mở ảnh gốc</a></div>
+<div id="name" class="hint"></div>
+<div class="viewer"><img id="preview" alt="Ảnh hóa đơn"></div>
+</section>
+<section class="panel">
+<div class="row"><span id="status"></span><span id="dirty" class="hint"></span></div>
+<div class="hint">Số không có ngoặc kép; ngày YYYY-MM-DD. ID/PO là chuỗi. Nhãn chung gồm toàn bộ dòng hàng và tổng của hóa đơn.</div>
+<section id="verificationPanel" class="comparison">
+<strong id="verificationTitle"></strong><p id="verificationNote" class="hint"></p>
+<div class="diff-scroll"><table id="diffTable"><thead><tr><th>Trường lệch</th><th>Model A — nhãn hiện tại</th><th>Model B — kiểm tra độc lập</th><th>Chọn giá trị</th></tr></thead><tbody id="diffBody"></tbody></table></div>
+<details id="candidateDetails"><summary>Toàn bộ kết quả bộ kiểm tra độc lập</summary><pre id="candidateJson"></pre><button id="useModel2">Chép kết quả bộ kiểm tra độc lập vào bản sửa</button></details>
+</section><div class="hint">Nhãn hiện tại — sửa và bấm Cập nhật để xác nhận thủ công.</div>
+<textarea id="json" spellcheck="false" aria-label="JSON nhãn hóa đơn"></textarea>
+<div class="row"><button id="unreview">Bỏ reviewed</button><button id="update" class="primary">Cập nhật</button></div><div id="message" role="status"></div>
+
+</section>
+</main>
+<script src="/static/review.js" defer></script>
+</body></html>
+

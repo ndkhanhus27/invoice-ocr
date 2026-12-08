@@ -1,17 +1,10 @@
 """Prepare demo image invoices and preserve existing invoice labels. Never used by inference."""
 from __future__ import annotations
 import argparse
-import hashlib
 from pathlib import Path
 from invoice_ocr.config import ROOT
 from invoice_ocr.dataset import SPLITS
-from invoice_ocr.storage.files import EXTENSIONS, file_sha256, read_jsonl, write_jsonl
-from invoice_ocr.contracts.invoice import TEXT_KEYS, ITEM_KEYS, validate_invoice
-
-
-def blank():
-    return {**dict.fromkeys(TEXT_KEYS),
-            'items': [], 'totals': {'subtotal': None, 'taxes': [], 'total_payment': None}}
+from invoice_ocr.storage.files import file_sha256, read_jsonl, write_jsonl
 
 
 def render(source, destination):
@@ -59,44 +52,29 @@ def build(output):
                 if record.get('label_format') != 'invoice-v4':
                     raise ValueError('Expected current invoice-v4 labels; refusing to overwrite: '+str(path))
                 existing[record['source']] = record
-    generated = {}
-    for split in SPLITS:
-        records = []
-        source_root = ROOT/'data_split'/split
-        sources = sorted(p for p in source_root.rglob('*') if p.is_file() and p.suffix.lower() in EXTENSIONS | {'.pdf'})
-        for index, source in enumerate(sources, 1):
-            relative = source.relative_to(ROOT).as_posix()
-            sha = file_sha256(source)
-            previous = existing.get(relative)
-            document_id = (previous or {}).get('document_id') or hashlib.sha256((split+'\n'+relative+'\n'+sha).encode()).hexdigest()[:20]
-            if previous and previous['source_sha256'] != sha:
-                raise ValueError('Original source changed; refusing to overwrite labels: ' + relative)
-            paths = render(source, ROOT/'data'/split/document_id)
-            images = [{'file': p.relative_to(ROOT).as_posix(), 'sha256': file_sha256(p)} for p in paths]
-            if previous:
-                if previous['images'] != images:
-                    raise ValueError('Image content changed; refusing to relink labels: ' + relative)
-                record = previous
-            else:
-                record = {'label_format': 'invoice-v4', 'document_id': document_id, 'split': split,
-                          'source': relative, 'source_sha256': sha, 'vendor_folder': source.parent.name,
-                          'images': images, 'review_status': 'needs_review', 'annotation': blank(),
-                          'verification': {'status':'unlabeled'},
-                          'review': {'reviewed_at': None}}
-            records.append(record)
-            if index % 20 == 0 or index == len(sources):
-                print(f'{split}: {index}/{len(sources)} documents converted', flush=True)
-        generated[split] = records
-    for split, records in generated.items():
-        write_jsonl(annotations/(split+'.jsonl'), records)
-        print(split, len(records), 'invoices,', sum(len(r['images']) for r in records), 'images,',
-              sum(r['review_status']=='reviewed' for r in records), 'reviewed', flush=True)
+    from invoice_ocr.dataset.prepare import read_existing
+    rows=read_existing(ROOT/'data/manifest.csv')
+    if not rows:
+        raise ValueError('Create the demo manifest before preparing labels')
+    by_id={r['document_id']:r for r in existing.values()}
+    if set(rows)!=set(by_id):
+        raise ValueError('Manifest/labels disagree; refusing to drop or invent invoice labels')
+    for key,row in rows.items():
+        record=by_id[key]
+        source=(ROOT/record['source']).resolve()
+        if not source.is_relative_to((ROOT/'data/raw').resolve()) or file_sha256(source)!=record['source_sha256']:
+            raise ValueError('Original source changed: '+key)
+        paths=render(source,ROOT/'data/documents'/key)
+        images=[{'file':p.relative_to(ROOT).as_posix(),'sha256':file_sha256(p)} for p in paths]
+        if images!=record['images'] or record['split']!=row['split']:
+            raise ValueError('Image identity/split changed: '+key)
+    print(f'Validated {len(by_id)} existing labels; annotations were preserved.',flush=True)
     print('Original PDFs preserved. Start: invoice-ocr label review', flush=True)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path, default=ROOT/'groundtruth')
+    parser.add_argument('--output', type=Path, default=ROOT/'data')
     args = parser.parse_args(argv)
     build(args.output)
 

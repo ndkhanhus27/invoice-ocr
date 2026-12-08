@@ -6,25 +6,24 @@ import unittest
 from unittest.mock import Mock, patch
 
 from invoice_ocr.cli import main
-from invoice_ocr.config import parse_args
 from invoice_ocr.storage.files import write_json, write_jsonl, images_digest
 from tests.contracts.test_invoice import invoice
 
 
 class CLITests(unittest.TestCase):
-    def test_template_prepare_routes_to_its_module(self):
+    def test_dataset_prepare_routes_to_its_module(self):
         runner = Mock(return_value=None)
         with patch('invoice_ocr.cli.importlib.import_module', return_value=SimpleNamespace(main=runner)) as load:
-            self.assertEqual(main(['template', 'prepare', '--output', 'templates.csv']), 0)
-        load.assert_called_once_with('invoice_ocr.templates.prepare')
-        runner.assert_called_once_with(['--output', 'templates.csv'])
+            self.assertEqual(main(['dataset', 'prepare', '--output', 'manifest.csv']), 0)
+        load.assert_called_once_with('invoice_ocr.dataset.prepare')
+        runner.assert_called_once_with(['--output', 'manifest.csv'])
 
-    def test_template_split_and_review_routes(self):
-        for action in ('split', 'review', 'embed', 'evaluate'):
+    def test_dataset_and_retrieval_routes(self):
+        for group,action in (('dataset','split'),('dataset','review'),('retrieval','embed'),('retrieval','evaluate')):
             runner = Mock(return_value=0)
             with patch('invoice_ocr.cli.importlib.import_module', return_value=SimpleNamespace(main=runner)) as load:
-                self.assertEqual(main(['template',action,'--help']),0)
-            load.assert_called_once_with('invoice_ocr.templates.'+action)
+                self.assertEqual(main([group,action,'--help']),0)
+            load.assert_called_once_with('invoice_ocr.'+group+'.'+action)
             runner.assert_called_once_with(['--help'])
 
     def test_review_keeps_its_labeling_interface(self):
@@ -37,21 +36,24 @@ class CLITests(unittest.TestCase):
         for action in ('generate', 'verify'):
             runner = Mock(return_value=0)
             with patch('invoice_ocr.cli.importlib.import_module', return_value=SimpleNamespace(main=runner)):
-                self.assertEqual(main(['label', action, '--split', 'valid', '--env-file', 'labels.env']), 0)
-            runner.assert_called_once_with(['--split', 'valid', '--env-file', 'labels.env'])
+                self.assertEqual(main(['label', action, '--split', 'test', '--env-file', 'labels.env']), 0)
+            runner.assert_called_once_with(['--split', 'test', '--env-file', 'labels.env'])
 
-    def test_gpu_keeps_explicit_actions(self):
-        self.assertEqual(parse_args(['gpu', 'doctor']).gpu_action, 'doctor')
+    def test_removed_local_commands_are_rejected(self):
+        for arguments in (['gpu','doctor'],['extract'],['plan'],['template','embed']):
+            with self.subTest(arguments=arguments),patch('sys.stderr'),self.assertRaises(SystemExit) as error:
+                main(arguments)
+            self.assertEqual(error.exception.code,2)
 
     def test_removed_app_and_database_commands_are_rejected(self):
         for arguments in (['ui'], ['db', 'init'], ['db', 'load', '--input', 'outputs']):
             with self.subTest(arguments=arguments), patch('sys.stderr'), self.assertRaises(SystemExit) as error:
-                parse_args(arguments)
+                main(arguments)
             self.assertEqual(error.exception.code, 2)
 
     def test_removed_normalize_command_is_rejected(self):
         with patch('sys.stderr'), self.assertRaises(SystemExit) as error:
-            parse_args(['normalize'])
+            main(['normalize'])
         self.assertEqual(error.exception.code, 2)
 
     def test_evaluate_runs_through_cli_and_writes_reports(self):

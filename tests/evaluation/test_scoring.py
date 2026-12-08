@@ -67,7 +67,7 @@ class EvaluationTests(unittest.TestCase):
     def test_saved_reports_and_failed_invoices_remain_in_denominator(self):
         with tempfile.TemporaryDirectory() as name:
             root=Path(name);truth=root/'labels.jsonl';pred=root/'raw';pred.mkdir()
-            images=[{'file':'data/test/id/page_001.jpg','sha256':'a'*64}]
+            images=[{'file':'data/documents/id/page_001.jpg','sha256':'a'*64}]
             records=[{'label_format':'invoice-v4','document_id':doc,'source':doc,'images':images,'annotation':annotation()} for doc in ('id1','id2')]
             truth.write_text(''.join(dumps(r)+'\n' for r in records),encoding='utf-8')
             prediction={'label_format':'invoice-v4','document_id':'id1','images':images,'images_sha256':images_digest(images),'status':'ok','extraction':annotation()}

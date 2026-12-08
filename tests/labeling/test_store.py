@@ -15,8 +15,8 @@ class InvoiceReviewTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.directory=Path(self.temp.name)
         self.record={'label_format':'invoice-v4','document_id':'id1','split':'train','source':'demo.pdf',
-            'source_sha256':'f'*64,'images':[{'file':'data/train/id1/page_001.jpg','sha256':'a'*64},
-            {'file':'data/train/id1/page_002.jpg','sha256':'b'*64}],
+            'source_sha256':'f'*64,'images':[{'file':'data/documents/id1/page_001.jpg','sha256':'a'*64},
+            {'file':'data/documents/id1/page_002.jpg','sha256':'b'*64}],
             'annotation':schema.parse_invoice(json.dumps(typed_invoice())),
             'review_status':'needs_review','field_review':{}}
         write_jsonl(self.directory/'annotations/train.jsonl',[self.record])

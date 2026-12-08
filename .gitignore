@@ -37,4 +37,6 @@ Thumbs.db
 
 # Prepared customer images and portable review bundles.
 /data/
+/registry/
+/archive/
 /invoice-reviewed-*.zip
