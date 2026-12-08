@@ -16,8 +16,8 @@ class ExportTests(unittest.TestCase):
             root = Path(directory)
             for name in ('src/invoice_ocr/cli.py', 'app/ui.py', 'database/schema.sql',
                          'requirements/registry.txt', 'configs/labeling.env.example', 'prompts/invoice.txt', 'pyproject.toml',
-                         'src/invoice_ocr/labeling/review/static/index.html', 'src/invoice_ocr/labeling/review/static/review.css',
-                         'src/invoice_ocr/labeling/review/static/review.js'):
+                         'src/invoice_ocr/viewers/assets/labeling/index.html', 'src/invoice_ocr/viewers/assets/labeling/review.css',
+                         'src/invoice_ocr/viewers/assets/labeling/review.js'):
                 target = root/name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text('test')
@@ -36,9 +36,9 @@ class ExportTests(unittest.TestCase):
                 self.assertIn('src/invoice_ocr/cli.py', names)
                 self.assertIn('requirements/registry.txt', names)
                 self.assertIn('pyproject.toml', names)
-                self.assertIn('src/invoice_ocr/labeling/review/static/index.html', names)
-                self.assertIn('src/invoice_ocr/labeling/review/static/review.css', names)
-                self.assertIn('src/invoice_ocr/labeling/review/static/review.js', names)
+                self.assertIn('src/invoice_ocr/viewers/assets/labeling/index.html', names)
+                self.assertIn('src/invoice_ocr/viewers/assets/labeling/review.css', names)
+                self.assertIn('src/invoice_ocr/viewers/assets/labeling/review.js', names)
                 self.assertIn('data/reviewed/test.jsonl', names)
                 self.assertNotIn('.env', names)
                 self.assertNotIn('.env.labeling', names)

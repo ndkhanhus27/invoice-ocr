@@ -6,19 +6,19 @@ Không train model. Dữ liệu: 20 train, 9 test độc lập; thêm 2 smoke te
 **Thư mục**
 
 - `data/documents/`: ảnh theo hóa đơn; `data/splits/`: danh sách train/test và cờ leakage.
-- `data/registry/`: ảnh gán Label Studio, mapping, export; reference lấy từ train.
+- `data/registry/`: mapping, nhãn chuẩn và ảnh chưa gán; reference lấy từ train.
 - `registry/`: config và ảnh reference đã build, một mẫu cho mỗi vai trò trang.
+- `viewers/index.html`: mở các trang xem dữ liệu, ảnh gán nhãn và registry.
 - `prompts/`: prompt; `outputs/`: kết quả. Các thư mục dữ liệu không push GitHub.
 
 **Gán nhãn**
 
-Mở `data/registry/index.html`, upload ảnh trong `data/registry/images/` vào Label Studio.
+Mở `viewers/index.html`. Khi cần gán thêm, chuẩn bị ảnh bằng `python -m invoice_ocr registry annotation --all-templates`.
 Dùng `configs/registry_labeling.xml`, giữ nguyên tên ảnh. Khoanh value; anchor/context tùy chọn.
 Export JSON thành `data/registry/exports/label_studio.json`, rồi chạy:
 
 ```powershell
-python -m invoice_ocr registry annotation --export data/registry/exports/label_studio.json --output data/registry/exports/new_annotations.json
-python -m invoice_ocr registry build data/registry/exports/new_annotations.json --merge data/registry/exports/annotations.json --output registry --replace
+python -m invoice_ocr registry build data/registry/exports/label_studio.json --label-studio --merge data/registry/exports/annotations.json --output registry --replace
 python -m invoice_ocr registry annotation --all-templates
 ```
 
@@ -33,12 +33,12 @@ python -m invoice_ocr dataset hub --repo ndkhanhus27/invoice-ocr-data --apply
 
 **Notebook — Kaggle/Colab GPU**
 
-- `notebooks/registry_demo.ipynb`: chạy đủ luồng, xuất log/crop/JSON/ZIP.
+- `notebooks/registry_demo.ipynb`: upload ảnh của một hóa đơn, xác nhận thứ tự trang rồi chạy; xuất log/crop/JSON/ZIP.
 - `notebooks/vit_baseline.ipynb`: chỉ đo retrieval, không chạy OCR/VLM.
 
 Cập nhật GitHub và HF trước khi chạy. Đặt secret `HF_TOKEN`; repo private thêm `GITHUB_TOKEN`
 và chọn `GITHUB_ACCESS="private"` trong registry demo.
-Chọn `DOCUMENT_ID` từ `data/splits/test.jsonl`; chỉ bật `ALLOW_LEAKAGE` cho smoke test.
+Mặc định `INPUT_MODE="upload"`; đổi sang `"dataset"` để chọn `DOCUMENT_ID` từ `data/splits/test.jsonl`.
 `COSINE_THRESHOLD`, `MINIMUM_MARGIN` là ngưỡng thử nghiệm, không phải xác suất.
 
 Kiểm tra code: `python -m unittest discover -s tests -q`.

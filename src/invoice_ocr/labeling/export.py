@@ -51,7 +51,7 @@ def package(directory, split):
     patterns = {'src': '*.py',
                 'requirements': '*.txt', 'configs': '*.env.example', 'prompts': '*.txt'}
     files = [p for directory, pattern in patterns.items() for p in (ROOT/directory).rglob(pattern)]
-    files.extend(p for p in (ROOT/'src/invoice_ocr/labeling/review/static').glob('*') if p.suffix in ('.html', '.css', '.js'))
+    files.extend(p for p in (ROOT/'src/invoice_ocr/viewers/assets').rglob('*') if p.suffix in ('.html', '.css', '.js'))
     files.append(ROOT/'pyproject.toml')
     with ZipFile(temporary, 'w', ZIP_DEFLATED) as z:
         for path in files:

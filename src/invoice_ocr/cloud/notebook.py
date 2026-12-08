@@ -109,6 +109,8 @@ def show_step(folder,step):
             display(HTML('<p>Full-page fallback: '+html.escape(trace['fallback_reason'])+'</p>'))
         show_rows(trace.get('validation_issues',[]),['stage','field','error'])
     elif step=='archive':
+        index=folder/'viewers/index.html'
+        if index.is_file(): display(FileLink(str(index)))
         archive=folder.parent/'results.zip'
         if archive.is_file(): display(FileLink(str(archive)))
         error=read_json(folder,'error.json')

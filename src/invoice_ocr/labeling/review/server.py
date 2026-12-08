@@ -7,8 +7,9 @@ from urllib.parse import unquote, urlsplit
 from invoice_ocr.config import ROOT
 from invoice_ocr.storage.files import loads_exact as loads, dumps_exact as dumps
 from invoice_ocr.labeling.store import Store
+from invoice_ocr.viewers import ASSETS
 
-STATIC = Path(__file__).with_name('static')
+STATIC = ASSETS/'labeling'
 
 def handler(store):
     class Handler(BaseHTTPRequestHandler):

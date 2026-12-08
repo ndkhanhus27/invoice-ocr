@@ -4,9 +4,11 @@ import csv
 import hashlib
 import html
 import json
+import os
 from pathlib import Path
 import shutil
 from urllib.parse import unquote, urlsplit
+from invoice_ocr.viewers import write_page
 
 from invoice_ocr.config import ROOT
 LABELING_CONFIG = ROOT/'configs/registry_labeling.xml'
@@ -79,16 +81,8 @@ def prepare(output, documents=None):
     for record in records:
         shutil.copyfile(ROOT / record['source_image'], images / record['upload_filename'])
     write_json(output / 'mapping.json', records)
-    valid = [{**r, 'reviewed': False} for r in rows
-             if r['template_id'] in {r['template_id'] for r in records} and r['split'] == 'test']
-    reviewed_file = ROOT / 'data/reviewed/test.jsonl'
-    reviewed = {json.loads(line)['document_id'] for line in reviewed_file.read_text(encoding='utf-8-sig').splitlines() if line.strip()}
-    for row in valid:
-        row['reviewed'] = row['document_id'] in reviewed
-    write_json(output / 'test_documents.json', valid)
-    (output / 'labeling.xml').write_text(LABELING_CONFIG.read_text(encoding='utf-8'),encoding='utf-8')
     print(f'Prepared {len(records)} references: {images}')
-    print(f'Labeling setup: {output / "labeling.xml"}')
+    print(f'Labeling setup: {LABELING_CONFIG}')
 
 
 def select_full(rows):
@@ -114,41 +108,28 @@ def prepare_full(output, *, fresh=False):
         raise ValueError('No train invoices available')
     prepare(output,selected)
     records = json.loads((output/'mapping.json').read_text(encoding='utf-8-sig'))
-    if fresh:
-        # Return previously completed *bundle copies* to the upload folder.
-        for record in records:
-            old = (output/'completed_images'/record['upload_filename']).resolve()
-            target = (output/'images'/record['upload_filename']).resolve()
-            if not old.is_relative_to(output.resolve()) or not target.is_relative_to(output.resolve()):
-                raise ValueError('Unsafe bundle path')
-            if old.is_file():
-                if hashlib.sha256(old.read_bytes()).hexdigest()!=record['image_sha256']:
-                    raise ValueError('Completed image changed; refusing to overwrite')
-                old.replace(target)
-        old_folder = output/'completed_images'
-        if old_folder.is_dir() and not any(old_folder.iterdir()):
-            old_folder.rmdir()
     previous = ROOT/'data/registry/exports/annotations.json'
     existing = {}
     if previous.is_file() and not fresh:
         for task in json.loads(previous.read_text(encoding='utf-8-sig')):
             data = task['data']
-            if any(not a.get('was_cancelled') and any(r.get('type')=='rectanglelabels' for r in a.get('result',[]))
-                   for a in task.get('annotations',[])):
+            if any(not a.get('was_cancelled') for a in task.get('annotations',[])):
                 existing[(data.get('source_image'),data.get('image_sha256'))] = task
     completed, preview = [], []
     for record in records:
         task = existing.get((record['source_image'],record['image_sha256']))
         source = (output/'images'/record['upload_filename']).resolve()
-        target = (output/('completed_images' if task else 'images')/record['upload_filename']).resolve()
-        if not source.is_relative_to(output.resolve()) or not target.is_relative_to(output.resolve()):
+        if not source.is_relative_to(output.resolve()):
             raise ValueError('Bundle path escapes output')
         if task:
             completed.append(task)
-            target.parent.mkdir(exist_ok=True)
-            source.replace(target)
-        preview.append((record,target.relative_to(output.resolve()).as_posix(),bool(task)))
-    write_json(output/'completed_annotations.json',completed)
+            # Completed pages already exist in data/documents and runtime registry.
+            if hashlib.sha256(source.read_bytes()).hexdigest()!=record['image_sha256']:
+                raise ValueError('Upload copy changed; refusing to remove it')
+            source.unlink()
+        target=ROOT/record['source_image'] if task else source
+        relative=Path(os.path.relpath(target,ROOT/'viewers')).as_posix()
+        preview.append((record,relative,bool(task)))
     summary = {'templates':len({r['template_id'] for r in records}),
                'documents':len({r['document_id'] for r in records}), 'pages':len(records),
                'pages_to_annotate':len(records)-len(completed), 'already_annotated_pages':len(completed),
@@ -156,11 +137,6 @@ def prepare_full(output, *, fresh=False):
                'pages_by_role':dict(Counter(r['reference_page_role'] for r in records)),
                'selection':'One reference per template/page role; single plus longest multipage train invoice.'}
     write_json(output/'summary.json',summary)
-    inventory = []
-    for record,path,done in preview:
-        inventory.append({**record,'already_annotated':done,'bundle_image':path})
-    with (output/'inventory.csv').open('w',encoding='utf-8-sig',newline='') as stream:
-        writer=csv.DictWriter(stream,fieldnames=list(inventory[0]));writer.writeheader();writer.writerows(inventory)
     parts=['<!doctype html><meta charset="utf-8"><title>Full registry annotation set</title>',
            '<style>body{font:16px sans-serif;margin:24px}img{width:230px;height:310px;object-fit:contain}article{display:inline-block;vertical-align:top;width:270px;padding:10px;overflow-wrap:anywhere}</style>',
            '<h1>Registry annotation set</h1><pre>'+html.escape(json.dumps(summary,indent=2))+'</pre>',
@@ -173,7 +149,7 @@ def prepare_full(output, *, fresh=False):
             (' | DONE' if done else ' | TO ANNOTATE')+'<p>'+html.escape(record['document_id'])+
             f' — {record["page_number"]}/{record["page_count"]}</p><a href="'+html.escape(path,quote=True)+
             '"><img loading="lazy" src="'+html.escape(path,quote=True)+'"></a></article>')
-    (output/'index.html').write_text('\n'.join(parts),encoding='utf-8')
+    write_page(ROOT,'annotation','\n'.join(parts))
     print(json.dumps(summary),flush=True)
 
 

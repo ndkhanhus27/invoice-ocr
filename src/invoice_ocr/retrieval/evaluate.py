@@ -130,7 +130,8 @@ def evaluate(embeddings, output, *, split='test', threshold=None, margin=None, m
             ('đúng' if p['correct'] else 'SAI')+'</p><div>'+preview('first_page')+preview('reference_page')+'</div></article>')
     report='<!doctype html><meta charset="utf-8"><title>ViT baseline</title><style>body{font:14px system-ui;margin:24px;background:#f4f6f3}article{background:white;padding:16px;margin:16px 0;border-radius:10px}article div{display:flex;gap:12px}img{width:45%;max-height:500px;object-fit:contain}h3{overflow-wrap:anywhere}</style>'
     report+=f'<h1>ViT baseline · {html.escape(split)}</h1><p>Recall@1: {metrics["recall_at_1"]:.2%} · Recall@5: {metrics["recall_at_5"]:.2%}</p><p>Trái: query. Phải: reference train gần nhất. Trường hợp sai hiển thị trước.</p>'+''.join(cards)
-    _write_atomic(output/'report.html',report)
+    from invoice_ocr.viewers import write_page
+    write_page(output.parent,'retrieval',report)
     print(f'{split}: {len(predictions)} queries; Recall@1={metrics["recall_at_1"]:.2%}; Recall@5={metrics["recall_at_5"]:.2%}',flush=True)
     print('Reports:',output,flush=True)
     return metrics

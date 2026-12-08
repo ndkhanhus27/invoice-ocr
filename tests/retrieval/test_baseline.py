@@ -130,7 +130,7 @@ class EmbeddingPipelineTests(unittest.TestCase):
         self.assertEqual(observed,[('RGB',(224,224)),('RGB',(224,224))])
         metrics=scoring.evaluate(output,self.root/'run/test',root=self.root,manifest=self.manifest)
         self.assertEqual(metrics['recall_at_1'],1)
-        report=(self.root/'run/test/report.html').read_text(encoding='utf-8')
+        report=(self.root/'run/viewers/retrieval.html').read_text(encoding='utf-8')
         self.assertIn('data:image/jpeg;base64,',report)
         self.assertNotIn('file:///',report)
         self.assertTrue((self.root/'run/test/mistakes.csv').is_file())

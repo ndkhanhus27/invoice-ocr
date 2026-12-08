@@ -4,11 +4,11 @@ import csv
 import json
 from pathlib import Path
 from invoice_ocr.config import ROOT
-from invoice_ocr.storage.files import _write_atomic
+from invoice_ocr.viewers import ASSETS, write_page
 
 
 def render_text(rows):
-    source = Path(__file__).with_name('review.html').read_text(encoding='utf-8')
+    source = (ASSETS/'dataset.html').read_text(encoding='utf-8')
     payload = json.dumps(list(rows), ensure_ascii=True).replace('<', '\\u003c')
     return source.replace('__TEMPLATE_MANIFEST__', payload)
 
@@ -17,9 +17,7 @@ def render(groundtruth=None):
     directory = Path(groundtruth or ROOT/'data')
     with (directory/'manifest.csv').open(encoding='utf-8-sig', newline='') as stream:
         rows = list(csv.DictReader(stream))
-    output = directory/'index.html'
-    _write_atomic(output, render_text(rows))
-    return output
+    return write_page(directory.parent, 'dataset', render_text(rows))
 
 
 def main(argv=None):

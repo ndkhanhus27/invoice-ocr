@@ -67,11 +67,11 @@ class AutoMetadataTests(unittest.TestCase):
             self.assertEqual((summary['templates'],summary['documents'],summary['pages']),(2,3,5))
             self.assertEqual(summary['already_annotated_pages'],1)
             self.assertEqual(len(list((root/'full/images').glob('*.jpg'))),4)
-            self.assertEqual(len(list((root/'full/completed_images').glob('*.jpg'))),1)
+            self.assertFalse((root/'full/completed_images').exists())
             mapping=json.loads((root/'full/mapping.json').read_text())
             self.assertNotIn('test',{r['split'] for r in mapping})
-            self.assertEqual(len(json.loads((root/'full/completed_annotations.json').read_text())),1)
-            self.assertTrue((root/'full/index.html').is_file())
+            self.assertFalse((root/'full/completed_annotations.json').exists())
+            self.assertTrue((root/'viewers/annotation.html').is_file())
             with patch.object(prep,'ROOT',root):
                 prep.prepare_full(root/'full',fresh=True)
             fresh=json.loads((root/'full/summary.json').read_text())
@@ -100,8 +100,8 @@ class AutoMetadataTests(unittest.TestCase):
             with patch.object(prep,'ROOT',root): prep.prepare(output,['abc'])
             mapping=json.loads((output/'mapping.json').read_text())
             self.assertEqual([r['reference_page_role'] for r in mapping],['first','middle','last'])
-            self.assertNotIn('name="page_role"',(output/'labeling.xml').read_text())
-            self.assertIn('name="region_kind"',(output/'labeling.xml').read_text())
+            self.assertNotIn('name="page_role"',prep.LABELING_CONFIG.read_text())
+            self.assertIn('name="region_kind"',prep.LABELING_CONFIG.read_text())
             tasks=[{'id':i,'data':{'image':'/data/upload/1/prefix-'+r['upload_filename']},
                     'annotations':[{'result':[]}]} for i,r in enumerate(mapping,1)]
             source=root/'export.json'; source.write_text(json.dumps(tasks))
@@ -132,6 +132,31 @@ class AnchorAnnotationTests(unittest.TestCase):
         fields,anchors,roles=parse_regions([self.rectangle('old')],(100,200))
         self.assertEqual(fields['invoice_id'][0],{'region_id':'old','bbox':[.1,.2,.3,.05]})
         self.assertEqual(anchors,{})
+
+    def test_raw_import_builds_canonical_export_without_persistent_intermediate(self):
+        import hashlib
+        from PIL import Image
+        from invoice_ocr.registry import build as builder
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);source=root/'data/documents/doc/page_001.jpg';source.parent.mkdir(parents=True)
+            with Image.new('RGB',(100,200),'white') as image:image.save(source)
+            record={'upload_filename':'sample__doc__single.jpg','template_id':'sample_v1',
+                    'document_id':'doc','source_image':'data/documents/doc/page_001.jpg',
+                    'reference_page_role':'single','page_number':1,'page_count':1,'split':'train',
+                    'image_sha256':hashlib.sha256(source.read_bytes()).hexdigest()}
+            mapping=root/'mapping.json';mapping.write_text(json.dumps([record]))
+            task={'id':1,'data':{'image':'/uploads/sample__doc__single.jpg'},
+                  'annotations':[{'result':[self.rectangle('value')]}]}
+            raw=root/'raw.json';raw.write_text(json.dumps([task]));before=raw.read_bytes()
+            canonical=root/'canonical.json'
+            with patch.object(builder,'ROOT',root):
+                builder.main([str(raw),'--label-studio','--mapping',str(mapping),
+                              '--output',str(root/'registry'),'--merge',str(canonical),'--replace'])
+            self.assertEqual(raw.read_bytes(),before)
+            self.assertEqual(json.loads(canonical.read_text())[0]['data']['document_id'],'doc')
+            self.assertTrue((root/'viewers/registry.html').is_file())
+            self.assertFalse((root/'registry/review.html').exists())
+            self.assertFalse(list(root.glob('.registry-import-*')))
 
     def test_context_shared_edges_allow_float_roundoff_but_not_real_overflow(self):
         value=self.rectangle('value')
@@ -186,7 +211,7 @@ class AnchorAnnotationTests(unittest.TestCase):
             config=config['references'][0]
             self.assertEqual([r['region_id'] for r in config['fields']['invoice_id']],['v'])
             self.assertEqual(config['anchors']['invoice_id'][0]['value_region_id'],'v')
-            self.assertIn('data:image/png;base64,',(root/'registry/review.html').read_text())
+            self.assertIn('data:image/png;base64,',(root/'viewers/registry.html').read_text())
             self.assertFalse((root/'registry/sample_v1/doc__page_001/anchor__invoice_id__1.png').exists())
 
     def test_xml_retains_field_names_and_uses_per_region_controls(self):

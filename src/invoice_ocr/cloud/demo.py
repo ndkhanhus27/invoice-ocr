@@ -20,6 +20,7 @@ from invoice_ocr.retrieval.search import retrieve
 from invoice_ocr.registry.store import load_references
 from invoice_ocr.extraction.ocr import PaddleWords
 from invoice_ocr.extraction.preprocessing import normalize_page
+from invoice_ocr.viewers import write_page
 
 
 def prepare_cloud(root, dataset, revision, token, document, registry_path, *, allow_leakage=False):
@@ -232,9 +233,9 @@ def main(argv=None):
             body.append('<h3>'+html.escape(crop.stem)+'</h3><img style="max-width:95%" src="data:image/png;base64,'+base64.b64encode(crop.read_bytes()).decode()+'">')
         for image in sorted(result_folder.glob('localization_page_*.jpg')):
             body.append('<h3>'+html.escape(image.stem)+'</h3><p>Orange: proposal; blue: common OCR word; green: final crop.</p><img style="max-width:95%" src="data:image/jpeg;base64,'+base64.b64encode(image.read_bytes()).decode()+'">')
-        (result_folder/'review.html').write_text('\n'.join(body),encoding='utf-8')
+        preview=write_page(result_folder,'demo','\n'.join(body))
         print('Status: '+trace['status']+'; unresolved fields: '+', '.join(trace['unresolved_fields']),flush=True)
-        print('Completed: '+str(result_folder/'review.html'),flush=True)
+        print('Completed: '+str(preview),flush=True)
     except Exception as error:
         write_json(result_folder/'error.json',{'error':f'{type(error).__name__}: {error}'})
         raise

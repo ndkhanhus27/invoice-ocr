@@ -11,6 +11,7 @@ from PIL import Image, ImageOps
 
 from invoice_ocr.config import ROOT
 from .annotation import FIELDS, write_json, page_role
+from invoice_ocr.viewers import write_page
 
 
 def parse_regions(results, image_size):
@@ -181,9 +182,9 @@ def build(export, output):
         write_json(output/template/'config.json',dict(schema_version=2,status='draft',
             method='correlation_word_localization',bbox_format='xywh_normalized',
             template_id=template,references=entries))
-    (output/'review.html').write_text('\n'.join(sections),encoding='utf-8')
+    preview=write_page(output.parent,'registry','\n'.join(sections))
     print(f'Built {len(configs)} templates, {len(prepared)} reference pages: {output}')
-    print(f'Crop preview: {output / "review.html"}')
+    print(f'Crop preview: {preview}')
 
 
 def merge_tasks(previous, incoming):
@@ -200,7 +201,7 @@ def rebuild(export, output, *, merge=None, replace=False):
     import tempfile
     from invoice_ocr.storage.files import write_json as atomic_json
     incoming=json.loads(export.read_text(encoding='utf-8-sig'))
-    previous=json.loads(merge.read_text(encoding='utf-8-sig')) if merge else []
+    previous=json.loads(merge.read_text(encoding='utf-8-sig')) if merge and merge.is_file() else []
     combined=merge_tasks(previous,incoming)
     if output.exists() and not replace:
         raise ValueError('Output exists; use a fresh directory or --replace --merge')
@@ -220,6 +221,7 @@ def rebuild(export, output, *, merge=None, replace=False):
             if old.exists(): old.rename(output)
             raise
         if merge: atomic_json(merge,combined)
+        write_page(output.parent,'registry',(temp/'viewers/registry.html').read_text(encoding='utf-8'))
     print('Registry ready: '+str(output),flush=True)
 
 
@@ -229,8 +231,19 @@ def main(argv=None):
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--merge',type=Path,help='Existing normalized export; preserve other annotated pages')
     parser.add_argument('--replace',action='store_true',help='Validate a fresh build before replacing the runtime registry')
+    parser.add_argument('--label-studio',action='store_true',help='Attach metadata from mapping in a temporary file; keep only the canonical export')
+    parser.add_argument('--mapping',type=Path,default=ROOT/'data/registry/mapping.json')
     args = parser.parse_args(argv)
-    rebuild(args.export,args.output,merge=args.merge,replace=args.replace)
+    if args.label_studio:
+        import tempfile
+        from .annotation import attach
+        args.output.parent.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='.registry-import-',dir=args.output.parent) as td:
+            mapped=Path(td)/'mapped.json'
+            attach(args.export,mapped,args.mapping,[])
+            rebuild(mapped,args.output,merge=args.merge,replace=args.replace)
+    else:
+        rebuild(args.export,args.output,merge=args.merge,replace=args.replace)
 
 
 if __name__ == "__main__":

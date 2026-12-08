@@ -87,7 +87,6 @@ def build(source, destination):
                source/'groundtruth/registry_full/single_demo/annotations_with_metadata.json']
     for path in sources:
         original_tasks = json.loads(path.read_text(encoding='utf-8-sig'))
-        shutil.copyfile(path, exports/('pilot_original.json' if path==sources[0] else 'als_original.json'))
         for task in original_tasks:
             if task['data'].get('template_id') in GROUPS:
                 tasks.append(rewrite_paths(task, paths))

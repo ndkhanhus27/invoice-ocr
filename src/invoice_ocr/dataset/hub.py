@@ -81,7 +81,7 @@ def inventory(root):
             registered.append((template,ref['reference_page_role']))
     # Upload only normalized annotations and mapping, never old raw exports,
     # LS upload copies, embedded HTML, caches, temporary plans or model outputs.
-    for name in ('mapping.json','labeling.xml','exports/annotations.json'):
+    for name in ('mapping.json','exports/annotations.json'):
         path=root/'data/registry'/name
         if path.is_file():
             if path.suffix=='.json':

@@ -146,13 +146,13 @@ def build_plan(root,seed=42):
         texts[f'data/reviewed/{split}.jsonl']=''.join(dumps_exact(r)+'\n' for r in reviewed_records(labels))
         texts[f'data/splits/{split}.jsonl']=''.join(dumps_exact(r)+'\n' for r in selected[split])
     texts['data/manifest.csv']=csv_text(rows,COLUMNS)
-    texts['data/index.html']=render_text(rows)
+    texts['viewers/dataset.html']=render_text(rows)
     texts['data/split_summary.json']=json.dumps(summary,indent=2)+'\n'
     def revise(ref):
         key=ref['document_id']
         if key not in assignment or assignment[key]!='train': raise ValueError('Registry reference must belong to train')
         return dict(ref,split='train')
-    for relative in ('data/registry/mapping.json','data/registry/completed_annotations.json','data/registry/exports/annotations.json'):
+    for relative in ('data/registry/mapping.json','data/registry/exports/annotations.json'):
         path=root/relative
         if path.is_file():
             values=json.loads(path.read_text(encoding='utf-8-sig'))
@@ -179,7 +179,8 @@ def apply_plan(root,plan,*,resume=False):
             if not path.is_file() or file_sha256(path)!=sha: raise ValueError('Input changed since planning: '+relative)
     elif not pending.is_file(): raise ValueError('No pending transaction')
     for relative,item in plan['metadata'].items():
-        if not (relative.startswith('data/') or relative.startswith('registry/') and relative.endswith('/config.json')):
+        if not (relative.startswith('data/') or relative.startswith('registry/') and relative.endswith('/config.json')
+                or relative=='viewers/dataset.html'):
             raise ValueError('Unexpected metadata target')
         path=safe_path(root,relative);actual=file_sha256(path) if path.is_file() else None
         allowed={item['before']}
@@ -192,6 +193,8 @@ def apply_plan(root,plan,*,resume=False):
     for relative,item in plan['metadata'].items(): _write_atomic(safe_path(root,relative),item['text'])
     for relative in plan.get('delete_after',{}): safe_path(root,relative).unlink(missing_ok=True)
     pending.unlink()
+    from invoice_ocr.viewers import refresh_index
+    refresh_index(root)
 
 
 def main(argv=None):

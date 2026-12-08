@@ -19,5 +19,4 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-"invoice_ocr.labeling.review" = ["static/*.html", "static/*.css", "static/*.js"]
-"invoice_ocr.dataset" = ["review.html"]
+"invoice_ocr.viewers" = ["assets/*.html", "assets/labeling/*.html", "assets/labeling/*.css", "assets/labeling/*.js"]
