@@ -27,8 +27,13 @@ def parse_words(result, size):
             score = float(scores[line])
             if not all(math.isfinite(v) for v in (x1,y1,x2,y2,score)):
                 raise ValueError('Non-finite OCR box/score')
+            # Detector/word projection can overshoot a page edge by rounding.
+            # Only tolerate two pixels, never rescale a different coordinate space.
+            if (x1 < x2 and y1 < y2 and -2 <= x1 < size[0] and -2 <= y1 < size[1]
+                    and 0 < x2 <= size[0]+2 and 0 < y2 <= size[1]+2):
+                x1,y1,x2,y2=max(0.,x1),max(0.,y1),min(float(size[0]),x2),min(float(size[1]),y2)
             if not (0 <= x1 < x2 <= size[0] and 0 <= y1 < y2 <= size[1]):
-                raise ValueError('OCR word outside image coordinates')
+                raise ValueError(f'OCR word outside image coordinates: box={[x1,y1,x2,y2]}, image={size}, line={line}')
             if str(text).strip():
                 words.append({'text':str(text), 'bbox':[x1,y1,x2,y2], 'score':score})
     return words
@@ -43,7 +48,8 @@ class PaddleWords:
         self.factory = factory
         self.engine = None
         self.provenance = {'detector':'PP-OCRv5_mobile_det', 'recognizer':recognizer,
-                           'device':'cpu', 'word_boxes':True, 'coordinate_space':'original_pixels'}
+                           'device':'cpu', 'word_boxes':True, 'coordinate_space':'original_pixels',
+                           'box_parser_version':2}
 
     def read(self, image):
         import numpy as np

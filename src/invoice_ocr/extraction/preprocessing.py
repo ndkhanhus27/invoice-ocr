@@ -78,6 +78,12 @@ def orient_page(frame, ocr):
         rotated.thumbnail((1600, 1600), Image.Resampling.BICUBIC)
         try:
             words = ocr.read(rotated)
+        except ValueError as error:
+            # A malformed OCR result in a trial direction must not kill a page.
+            # Incomplete evidence cannot justify an automatic rotation.
+            print(f'OCR orientation {angle}: {error}; keeping this trial unavailable',flush=True)
+            candidates.append({'angle':angle,'score':0,'words':0,'keywords':0,'error':str(error)})
+            continue
         finally:
             rotated.close()
         usable = [w for w in words if float(w.get('score', 0)) >= .7
@@ -89,7 +95,8 @@ def orient_page(frame, ocr):
     ranked = sorted(candidates, key=lambda r: -r['score'])
     best, second = ranked[:2]
     margin = (best['score']-second['score'])/max(best['score'], 1)
-    reliable = best['words'] >= 5 and best['score'] >= 30 and margin >= .20
+    reliable = (not any('error' in c for c in candidates)
+                and best['words'] >= 5 and best['score'] >= 30 and margin >= .20)
     angle = best['angle'] if reliable else 0
     report = {'candidates': candidates, 'accepted': reliable, 'angle_degrees': angle,
               'relative_margin': margin, 'status': 'accepted' if reliable else 'ambiguous'}

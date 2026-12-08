@@ -9,6 +9,18 @@ from invoice_ocr.extraction.preprocessing import normalize_page, orient_page, _s
 
 
 class OrientationTests(unittest.TestCase):
+    def test_failed_trial_abstains_instead_of_crashing_or_accepting_rotation(self):
+        class FakeOCR:
+            def read(self,image):
+                if image.width>image.height:raise ValueError('OCR word outside image coordinates')
+                return [{'text':'Invoice','score':.99}]*10
+        with Image.new('RGB',(200,300),'white') as image:
+            result,report=orient_page(image,FakeOCR())
+            self.assertFalse(report['accepted'])
+            self.assertEqual(report['angle_degrees'],0)
+            self.assertEqual(sum('error' in c for c in report['candidates']),2)
+            self.assertEqual(result.tobytes(),image.tobytes());result.close()
+
     def test_all_cardinal_rotations_restore_marker(self):
         class FakeOCR:
             def read(self, image):

@@ -18,6 +18,12 @@ from tests.fixtures import typed_invoice
 
 
 class LocalizationTests(unittest.TestCase):
+    def test_ocr_border_rounding_clips_but_wrong_coordinate_space_rejected(self):
+        result={'text_word':[['TOTAL']],'text_word_boxes':[[[-.5,2,101,20]]],'rec_scores':[.98]}
+        self.assertEqual(parse_words(result,(100,100))[0]['bbox'],[0.,2.,100.,20.])
+        result['text_word_boxes']=[[[1,2,130,20]]]
+        with self.assertRaisesRegex(ValueError,'box=.*image='):parse_words(result,(100,100))
+
     def test_resize_and_translation_common_word_crop_original(self):
         with Image.new('RGB',(100,100)) as ref, Image.new('RGB',(200,200),'white') as query:
             ref_words=[{'text':'TOTAL','bbox':[20,40,35,50]}]
