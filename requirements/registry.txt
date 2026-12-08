@@ -5,4 +5,5 @@ paddleocr==3.3.2
 paddlex==3.3.13
 lm-format-enforcer==0.11.3
 accelerate>=1.10,<2
+ipywidgets>=8,<9
 # Use the CUDA torch already supplied by Kaggle/Colab; do not replace it here.

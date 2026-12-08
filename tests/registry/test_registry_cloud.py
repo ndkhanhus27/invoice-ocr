@@ -57,6 +57,13 @@ class CloudPreparationTests(unittest.TestCase):
             self.assertTrue((dest/f'data/documents/{train}/page_003.jpg').is_file())
             for call in snapshot.call_args_list:
                 self.assertEqual(call.kwargs['revision'],'pinned-data-sha')
+            fake.hf_hub_download.reset_mock()
+            with patch.dict('sys.modules',{'huggingface_hub':fake}):
+                upload_gallery,upload_query,_,_=prepare_cloud(dest,'private/data','main','fake',None,path)
+            self.assertEqual(upload_gallery,gallery)
+            self.assertEqual(upload_query['evaluation_type'],'external_upload_unscored')
+            self.assertIsNone(upload_query['overlaps_train'])
+            self.assertEqual([c.args[1] for c in fake.hf_hub_download.call_args_list],['data/manifest.csv'])
             # Reference self-test is opt-in and must have the actual registered support.
             rows[0].update(split='train',page_count='1',first_page=f'data/documents/{train}/page_001.jpg')
             with manifest.open('w',newline='') as stream:

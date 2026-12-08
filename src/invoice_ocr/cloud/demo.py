@@ -28,22 +28,27 @@ def prepare_cloud(root, dataset, revision, token, document, registry_path, *, al
     manifest=Path(hf_hub_download(dataset,'data/manifest.csv',repo_type='dataset',revision=sha,token=token))
     with manifest.open(encoding='utf-8-sig',newline='') as stream:
         rows=list(csv.DictReader(stream))
-    cases_path=Path(hf_hub_download(dataset,'data/splits/test.jsonl',repo_type='dataset',revision=sha,token=token))
-    from invoice_ocr.storage.files import read_jsonl
-    cases=read_jsonl(cases_path)
-    selected=[r for r in rows if r['document_id']==document]
-    membership=[r for r in cases if r['document_id']==document]
-    if len(selected)!=1 or len(membership)!=1:
-        raise ValueError('Choose one document listed in data/splits/test.jsonl')
-    query=dict(selected[0],evaluation_type=membership[0]['evaluation_type'],overlaps_train=membership[0]['overlaps_train'])
+    selected=[]
     gallery=[r for r in rows if r['split']=='train']
-    overlaps=document in {r['document_id'] for r in gallery}
-    if overlaps!=query['overlaps_train'] or overlaps!=(query['evaluation_type']=='leaked_smoke_test'):
-        raise ValueError('Incorrect leakage metadata; rebuild dataset split')
-    if overlaps and not allow_leakage:
-        raise ValueError('This query overlaps train. Set ALLOW_LEAKAGE=True / --allow-leakage explicitly.')
-    if overlaps:
-        print('LEAKED SMOKE TEST: query already belongs to train; not independent accuracy.',flush=True)
+    if document is None:
+        query={'document_id':None,'page_count':0,'template_id':None,
+               'evaluation_type':'external_upload_unscored','overlaps_train':None}
+    else:
+        cases_path=Path(hf_hub_download(dataset,'data/splits/test.jsonl',repo_type='dataset',revision=sha,token=token))
+        from invoice_ocr.storage.files import read_jsonl
+        cases=read_jsonl(cases_path)
+        selected=[r for r in rows if r['document_id']==document]
+        membership=[r for r in cases if r['document_id']==document]
+        if len(selected)!=1 or len(membership)!=1:
+            raise ValueError('Choose one document listed in data/splits/test.jsonl')
+        query=dict(selected[0],evaluation_type=membership[0]['evaluation_type'],overlaps_train=membership[0]['overlaps_train'])
+        overlaps=document in {r['document_id'] for r in gallery}
+        if overlaps!=query['overlaps_train'] or overlaps!=(query['evaluation_type']=='leaked_smoke_test'):
+            raise ValueError('Incorrect leakage metadata; rebuild dataset split')
+        if overlaps and not allow_leakage:
+            raise ValueError('This query overlaps train. Set ALLOW_LEAKAGE=True / --allow-leakage explicitly.')
+        if overlaps:
+            print('LEAKED SMOKE TEST: query already belongs to train; not independent accuracy.',flush=True)
     for row in gallery + selected:
         doc=row['document_id']
         if not doc or any(c not in '0123456789abcdef' for c in doc):
@@ -54,8 +59,10 @@ def prepare_cloud(root, dataset, revision, token, document, registry_path, *, al
         raise ValueError('Empty or duplicate gallery')
     if registry_path != 'registry' or any(p in ('..','') for p in registry_path.split('/')) or '\\' in registry_path:
         raise ValueError('Invalid registry path')
-    allowed=['data/manifest.csv','data/splits/test.jsonl']+[r['first_page'] for r in gallery]
-    allowed += [f'data/documents/{document}/page_{i:03}.jpg' for i in range(1,int(query['page_count'])+1)]
+    allowed=['data/manifest.csv']+[r['first_page'] for r in gallery]
+    if document is not None:
+        allowed += ['data/splits/test.jsonl']
+        allowed += [f'data/documents/{document}/page_{i:03}.jpg' for i in range(1,int(query['page_count'])+1)]
     allowed += [registry_path+'/**']
     print(f'HF dataset commit: {sha}; downloading train first pages + selected test case + registry',flush=True)
     snapshot_download(dataset,repo_type='dataset',revision=sha,token=token,
@@ -99,7 +106,9 @@ def main(argv=None):
     parser.add_argument('--compare-full-page',action='store_true',help='Extra VLM call for an independent full-page baseline')
     parser.add_argument('--no-preprocess',action='store_true',help='Disable geometry and orientation correction for comparison')
     parser.add_argument('--max-roi-images',type=int,choices=range(1,11),default=10)
-    parser.add_argument('--document',default='393a848aae1172870702')
+    source=parser.add_mutually_exclusive_group()
+    source.add_argument('--document',help='Dataset test invoice ID')
+    source.add_argument('--images',type=Path,nargs='+',help='Ordered pages of ONE uploaded invoice')
     parser.add_argument('--allow-leakage',action='store_true',help='Allow explicitly flagged train-overlapping smoke cases')
     parser.add_argument('--model',default='Qwen/Qwen2.5-VL-3B-Instruct')
     parser.add_argument('--model-revision',default='main')
@@ -110,6 +119,9 @@ def main(argv=None):
     parser.add_argument('--code-commit',default='unknown')
     parser.add_argument('--output',type=Path,required=True)
     args=parser.parse_args(argv)
+    from .upload import validate_images
+    uploaded=validate_images(args.images) if args.images else None
+    document=None if uploaded else args.document or '393a848aae1172870702'
     import os
     import torch
     if not torch.cuda.is_available():
@@ -132,25 +144,31 @@ def main(argv=None):
         api=HfApi(token=token)
         model_sha=api.model_info(args.model,revision=args.model_revision).sha
         vit_sha=api.model_info(MODEL,revision=args.vit_revision).sha
-        gallery,query,registry,data_sha=prepare_cloud(output/'dataset',args.dataset,args.dataset_ref,token,args.document,args.registry_path,allow_leakage=args.allow_leakage)
+        gallery,query,registry,data_sha=prepare_cloud(output/'dataset',args.dataset,args.dataset_ref,token,document,args.registry_path,allow_leakage=args.allow_leakage)
+        if uploaded:
+            query['page_count']=len(uploaded)
+            query['document_id']='upload-'+output.name
+        sources=uploaded or [output/'dataset'/f'data/documents/{document}/page_{i:03}.jpg'
+                             for i in range(1,int(query['page_count'])+1)]
         inputs=result_folder/'input';inputs.mkdir()
         original_folder=result_folder/'original';original_folder.mkdir()
         ocr=PaddleWords(args.ocr_cache or output.parent/'ocr-cache',recognizer=args.ocr_recognizer)
         input_manifest=[]
         preprocessing=[]
-        for i in range(1,int(query['page_count'])+1):
-            path=output/'dataset'/f'data/documents/{args.document}/page_{i:03}.jpg'
+        for i,path in enumerate(sources,1):
             with Image.open(path) as image:
                 image.save(original_folder/f'page_{i:03}.png')
                 print(f'Preprocessing page {i}: boundary, perspective, skew, orientation',flush=True)
                 frame,geometry=normalize_page(image,enabled=not args.no_preprocess,ocr=ocr)
             pages.append(frame)
             frame.save(inputs/f'page_{i:03}.png')
-            input_manifest.append({'page':i,'image':f'input/page_{i:03}.png','size':list(frame.size)})
+            input_manifest.append({'page':i,'source_name':path.name,'source_sha256':hashlib.sha256(path.read_bytes()).hexdigest(),
+                                   'image':f'input/page_{i:03}.png','size':list(frame.size)})
             preprocessing.append({'page':i,'original':f'original/page_{i:03}.png',
                                   'processed':f'input/page_{i:03}.png',**geometry})
             write_json(result_folder/'preprocessing.json',preprocessing)
-        write_json(result_folder/'input_manifest.json',{'document_id':args.document,
+        write_json(result_folder/'input_manifest.json',{'document_id':query.get('document_id',document),
+            'input_mode':'upload' if uploaded else 'dataset',
             'self_reference_smoke_test':query['overlaps_train'],
             'evaluation_type':query['evaluation_type'],'overlaps_train':query['overlaps_train'],'pages':input_manifest})
         report_step('input')
@@ -189,7 +207,7 @@ def main(argv=None):
             write_json(baseline_folder/'result.json',baseline)
             write_json(baseline_folder/'trace.json',baseline_trace)
         trace.update(code_commit=args.code_commit,dataset_commit=data_sha,model=args.model,model_commit=model_sha,
-                     document_id=args.document,ground_truth_template=query['template_id'],
+                     document_id=query.get('document_id',document),ground_truth_template=query['template_id'],
                      timestamp=datetime.now(timezone.utc).isoformat())
         trace['evaluation_mode']=query['evaluation_type']
         trace['overlaps_train']=query['overlaps_train']
