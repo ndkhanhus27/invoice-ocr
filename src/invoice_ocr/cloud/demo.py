@@ -187,8 +187,8 @@ def main(argv=None):
             words=ocr.read(pages[0])
         except Exception as error:
             raise RuntimeError('OCR preflight failed; registry extraction was NOT run. '
-                'Restart cloud session and rerun dependency installation. '+repr(error)) from error
-        write_json(result_folder/'ocr_preflight.json',{'words':len(words),'engine':ocr.provenance})
+                'Inspect the OCR engine error below; reinstall dependencies only for import/version failures. '+repr(error)) from error
+        write_json(result_folder/'ocr_preflight.json',{'words':len(words),'engine':ocr.provenance,'diagnostics':getattr(ocr,'last_diagnostics',{})})
         timings['ocr_preflight']=perf_counter()-stage_started
         stage_started=perf_counter()
         print('ViT: building gallery and retrieving first page',flush=True)

@@ -22,7 +22,43 @@ class LocalizationTests(unittest.TestCase):
         result={'text_word':[['TOTAL']],'text_word_boxes':[[[-.5,2,101,20]]],'rec_scores':[.98]}
         self.assertEqual(parse_words(result,(100,100))[0]['bbox'],[0.,2.,100.,20.])
         result['text_word_boxes']=[[[1,2,130,20]]]
-        with self.assertRaisesRegex(ValueError,'box=.*image='):parse_words(result,(100,100))
+        diagnostics={}
+        self.assertEqual(parse_words(result,(100,100),diagnostics=diagnostics),[])
+        self.assertEqual(diagnostics['reasons'],{'outside_image':1})
+
+    def test_invalid_individual_words_do_not_destroy_valid_ocr(self):
+        boxes=[[10,10,30,20],[1105,1658,1105,1896],[4,3,9,3],
+               [20,10,5,30],[float('nan'),0,1,1],[1,2,9999,20],[1,2,3]]
+        result={'text_word':[['TOTAL','zero width','zero height','reversed','nan','outside','bad shape']],
+                'text_word_boxes':[boxes],'rec_scores':[.98]}
+        diagnostics={}
+        words=parse_words(result,(1700,2200),diagnostics=diagnostics)
+        self.assertEqual([w['text'] for w in words],['TOTAL'])
+        self.assertEqual(diagnostics['discarded'],6)
+        self.assertEqual(diagnostics['reasons']['degenerate_box'],3)
+        self.assertEqual(diagnostics['examples'][0]['line'],0)
+        self.assertIn('1105',diagnostics['examples'][0]['box'])
+
+    def test_empty_ocr_is_valid_but_broken_result_structure_is_not(self):
+        self.assertEqual(parse_words({'text_word':[],'text_word_boxes':[]},(100,100)),[])
+        with self.assertRaisesRegex(ValueError,'count mismatch'):
+            parse_words({'text_word':[['A','B']],'text_word_boxes':[[[1,2,3,4]]]},(100,100))
+        with self.assertRaisesRegex(ValueError,'score/line'):
+            parse_words({'text_word':[['A']],'text_word_boxes':[[[1,2,3,4]]],'rec_scores':[]},(100,100))
+
+    def test_real_read_path_filters_degenerate_box_and_caches_diagnostics(self):
+        engine=Mock();engine.predict.return_value=[{'text_word':[['TOTAL','bad']],
+            'text_word_boxes':[[[10,10,30,20],[1105,1658,1105,1896]]],'rec_scores':[.99]}]
+        with tempfile.TemporaryDirectory() as td, Image.new('RGB',(1700,2200)) as image:
+            ocr=PaddleWords(td,factory=Mock(return_value=engine))
+            words=ocr.read(image)
+            self.assertEqual([w['text'] for w in words],['TOTAL'])
+            self.assertEqual(ocr.last_diagnostics['reasons'],{'degenerate_box':1})
+            cached=json.loads(next(Path(td).glob('*.json')).read_text())
+            self.assertEqual(cached['diagnostics']['discarded'],1)
+            self.assertEqual(ocr.read(image),words)
+            self.assertEqual(ocr.last_diagnostics,cached['diagnostics'])
+            self.assertEqual(engine.predict.call_count,1)
 
     def test_resize_and_translation_common_word_crop_original(self):
         with Image.new('RGB',(100,100)) as ref, Image.new('RGB',(200,200),'white') as query:
@@ -59,7 +95,7 @@ class LocalizationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'word boxes'):
             parse_words({'rec_texts':['INVOICE NUMBER'],'rec_boxes':[[1,2,45,10]]},(100,100))
         result['text_word_boxes'][0][0]=[float('nan'),2,20,10]
-        with self.assertRaises(ValueError): parse_words(result,(100,100))
+        self.assertEqual([w['text'] for w in parse_words(result,(100,100))],['NUMBER'])
 
     def test_cache_is_bound_to_pixels_and_engine(self):
         engine=Mock();engine.predict.return_value=iter([{'text_word':[['TOTAL']],
